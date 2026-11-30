@@ -42,6 +42,7 @@ body:
       options:
         - 1 · The Pit
         - 2 · Frozen Depths
+        - 3 · The Overgrowth
   - type: dropdown
     id: difficulty
     attributes:
