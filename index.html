@@ -1695,26 +1695,87 @@
       trigger(-0.06, -0.02);
       add(rbox(0.08, 0.17, 0.085), grip, 0, -0.13, 0.0, -0.22);
     }
-    // Every gun carries the same scope: [x, y, z] of its axis centre, and the height its two rings stand on.
-    const [sx, sy, sz, base] = [
-      [0, 0.1, -0.13, 0.07], [0, 0.125, -0.12, 0.095], [0, 0.112, -0.07, 0.075],
-      [0, 0.17, -0.08, 0.14], [0, 0.145, -0.15, 0.115], [0, 0.145, -0.12, 0.09]
-    ][i];
-    tube(0.017, 0.105, sx, sy, sz + 0.0075, dark);                       // main tube
-    add(cyl(0.026, 0.035, 0.017), dark, sx, sy, sz - 0.0625, Z90);        // objective bell
-    tube(0.026, 0.03, sx, sy, sz - 0.095, dark);                          // objective ring
-    add(cyl(0.017, 0.025, 0.021), dark, sx, sy, sz + 0.0725, Z90);        // eyepiece
-    tube(0.021, 0.025, sx, sy, sz + 0.0975, grip);                        // rubber eyecup
-    add(new THREE.CircleGeometry(0.016, 28), lensMat, sx, sy, sz + 0.1105); // rear glass, facing you
-    add(rbox(0.038, 0.038, 0.042), dark, sx, sy, sz + 0.01);              // turret housing
-    add(cyl(0.0105, 0.02), steel, sx, sy + 0.029, sz + 0.01);              // elevation turret
-    add(cyl(0.0105, 0.02), steel, sx + 0.029, sy, sz + 0.01, 0, 0, Z90);   // windage turret
-    for (const rz of [sz - 0.03, sz + 0.045]) {
-      add(new THREE.TorusGeometry(0.0195, 0.0035, 8, 28), dark, sx, sy, rz); // ring around the tube
-      const y0 = base - 0.004, y1 = sy - 0.012;
-      add(rbox(0.028, y1 - y0, 0.016), dark, sx, (y0 + y1) / 2, rz);       // ring base
+    // Each gun has its own sight (their views are drawn by SCOPES below). Parts are placed on the gun's top
+    // surface; eyeY is the height of the sight line and eyeZ the back end, where your eye goes to look through.
+    const glass = (w, h, color, x, y, z, tilt = 0) => add(new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }), x, y, z, tilt);
+    const ring = (r, y, z, base) => { // a scope ring round a tube of radius r, standing on the gun at height base
+      add(new THREE.TorusGeometry(r + 0.0025, 0.0035, 8, 28), dark, 0, y, z);
+      const y0 = base - 0.004, y1 = y - r + 0.004;
+      add(rbox(0.028, y1 - y0, 0.016), dark, 0, (y0 + y1) / 2, z);
+    };
+    let eyeY, eyeZ;
+    if (i === 0) { // Pistol: a red-dot reflex sight, a low open frame with a tilted window and the LED behind it
+      const b = 0.07, z = -0.07;
+      add(rbox(0.05, 0.012, 0.064), dark, 0, b + 0.006, z);
+      for (const x of [-0.022, 0.022]) add(rbox(0.007, 0.042, 0.014), dark, x, b + 0.033, z - 0.022);
+      add(rbox(0.052, 0.008, 0.016), dark, 0, b + 0.056, z - 0.022, -0.12);
+      glass(0.037, 0.038, 0xffb070, 0, b + 0.034, z - 0.021, -0.12);
+      add(new THREE.SphereGeometry(0.0035, 10, 8), mat(0xff3020, 'glow'), 0, b + 0.018, z + 0.02); // the LED
+      add(rbox(0.012, 0.008, 0.012), steel, 0.026, b + 0.01, z + 0.012);                          // brightness button
+      eyeY = b + 0.034; eyeZ = z + 0.035;
+    } else if (i === 1) { // Rapid: a holographic sight, a hooded box with two windows, a battery cap and buttons
+      const b = 0.095, z = -0.1;
+      add(rbox(0.058, 0.016, 0.1), dark, 0, b + 0.008, z);
+      for (const x of [-0.026, 0.026]) add(rbox(0.007, 0.05, 0.075), dark, x, b + 0.04, z - 0.005);
+      add(rbox(0.06, 0.008, 0.085), dark, 0, b + 0.068, z - 0.008);
+      glass(0.045, 0.048, 0x9fdcff, 0, b + 0.04, z - 0.04);
+      glass(0.045, 0.048, 0x9fdcff, 0, b + 0.04, z + 0.03);
+      add(cyl(0.011, 0.024), steel, 0.04, b + 0.012, z + 0.018, 0, 0, Z90);
+      for (const dx of [-0.012, 0.002]) add(rbox(0.01, 0.006, 0.008), grip, dx, b + 0.018, z + 0.042);
+      add(box(0.004, 0.004, 0.002), mat(0x4dff7a, 'glow'), 0.016, b + 0.017, z + 0.05);           // power light
+      eyeY = b + 0.04; eyeZ = z + 0.05;
+    } else if (i === 2) { // Shotgun: a short, fat brush scope with a wide objective and a flip-up cap
+      const b = 0.075, y = 0.112, z = -0.07;
+      tube(0.021, 0.07, 0, y, z, dark);
+      add(cyl(0.032, 0.04, 0.021), dark, 0, y, z - 0.055, Z90);
+      add(cyl(0.021, 0.025, 0.027), dark, 0, y, z + 0.047, Z90);
+      tube(0.028, 0.02, 0, y, z + 0.068, grip);
+      add(new THREE.CircleGeometry(0.022, 28), lensMat, 0, y, z + 0.0785);
+      add(new THREE.CircleGeometry(0.033, 28), dark, 0, y + 0.045, z - 0.08, -1.25);               // the open cap
+      add(rbox(0.012, 0.012, 0.012), steel, 0, y + 0.031, z - 0.076);                               // its hinge
+      for (const rz of [z - 0.018, z + 0.025]) ring(0.021, y, rz, b);
+      eyeY = y; eyeZ = z + 0.078;
+    } else if (i === 3) { // Heavy: a long sniper scope, with a big objective, sunshade, tall turrets and a side knob
+      const b = 0.14, y = 0.17, z = -0.09;
+      tube(0.019, 0.2, 0, y, z, dark);
+      add(cyl(0.034, 0.055, 0.019), dark, 0, y, z - 0.125, Z90);
+      tube(0.034, 0.05, 0, y, z - 0.175, dark);
+      add(cyl(0.019, 0.03, 0.023), dark, 0, y, z + 0.115, Z90);
+      tube(0.024, 0.03, 0, y, z + 0.145, grip);
+      add(new THREE.CircleGeometry(0.019, 28), lensMat, 0, y, z + 0.1605);
+      add(rbox(0.044, 0.044, 0.05), dark, 0, y, z + 0.02);
+      add(cyl(0.013, 0.028), steel, 0, y + 0.035, z + 0.02);
+      add(cyl(0.013, 0.028), steel, 0.035, y, z + 0.02, 0, 0, Z90);
+      add(cyl(0.011, 0.02), dark, -0.032, y, z + 0.02, 0, 0, Z90);
+      for (const rz of [z - 0.055, z + 0.075]) ring(0.019, y, rz, b);
+      eyeY = y; eyeZ = z + 0.16;
+    } else if (i === 4) { // Rocket: an electronic rangefinder box, a big lens and a laser emitter at the front
+      const b = 0.115, y = 0.158, z = -0.16;
+      add(rbox(0.03, y - b - 0.02, 0.05), dark, 0, (b + y - 0.025) / 2, z);
+      add(rbox(0.064, 0.05, 0.11), dark, 0, y, z);
+      add(rbox(0.066, 0.012, 0.09), mat(0x4a5a3a, 'metal'), 0, y + 0.03, z + 0.004);
+      tube(0.019, 0.014, -0.006, y - 0.004, z - 0.06, dark);
+      add(new THREE.CircleGeometry(0.016, 24), lensMat, -0.006, y - 0.004, z - 0.068, 0, Math.PI);
+      tube(0.008, 0.014, 0.02, y + 0.014, z - 0.06, steel);
+      add(new THREE.CircleGeometry(0.005, 16), mat(0xff3a2a, 'glow'), 0.02, y + 0.014, z - 0.068, 0, Math.PI);
+      add(cyl(0.02, 0.03, 0.024), grip, 0, y, z + 0.07, Z90);
+      add(new THREE.CircleGeometry(0.017, 24), mat(0x2a8a46, 'glow'), 0, y, z + 0.0855);           // its screen
+      add(cyl(0.008, 0.014), steel, 0.039, y + 0.006, z + 0.02, 0, 0, Z90);
+      eyeY = y; eyeZ = z + 0.086;
+    } else { // Plasma: an energy sight, two glowing hexagonal rings on stalks, a hex lens and a floating crystal
+      const b = 0.09, y = 0.145, z = -0.12;
+      add(rbox(0.036, 0.022, 0.09), dark, 0, b + 0.011, z);
+      for (const dz of [-0.035, 0.035]) {
+        add(rbox(0.006, y - b - 0.045, 0.006), steel, 0, (b + 0.022 + y - 0.024) / 2, z + dz);
+        add(new THREE.TorusGeometry(0.024, 0.003, 8, 6), glow, 0, y, z + dz);
+      }
+      add(new THREE.CylinderGeometry(0.022, 0.022, 0.002, 6),
+        new THREE.MeshBasicMaterial({ color: 0x6ff0ff, transparent: true, opacity: 0.18, depthWrite: false }), 0, y, z - 0.035, Z90);
+      add(new THREE.OctahedronGeometry(0.007), glow, 0, y + 0.034, z);
+      eyeY = y; eyeZ = z + 0.05;
     }
-    g.userData.scope = { x: sx, y: sy, eye: sz + 0.11 }; // eye = z of the eyepiece's back end
+    g.userData.scope = { x: 0, y: eyeY, eye: eyeZ };
     // Muzzle position for this model, for the flash.
     g.userData.muzzleZ = [-0.34, -0.55, -0.76, -0.68, -0.62, -0.55][i];
     return g;
@@ -3816,14 +3877,23 @@
   // Time for the next wave: alone, you choose a perk and the game waits; online, everyone chooses at once.
   const nextWaveDue = () => (net.role ? startPerkPhase() : offerPerks());
 
-  // The scope comes up in 0.2 s and drops in 0.15 s, and stays down while reloading.
-  // The zoom eases in over the last part of the raise, as the gun leaves the view.
-  const SCOPE_ZOOM = 2.5;
+  // Each gun's sight: how much it zooms, how many seconds it takes to raise (a red dot snaps up; a long sniper
+  // scope takes a moment), and how the view through it is drawn. Sights drop in 0.15 s, and stay down while
+  // reloading. The zoom eases in over the last part of the raise, as the gun leaves the view.
+  const SCOPES = [
+    { name: 'Red dot', zoom: 1.35, raise: 0.13, draw: drawRedDot },
+    { name: 'Holographic', zoom: 1.6, raise: 0.15, draw: drawHolo },
+    { name: 'Brush scope', zoom: 1.4, raise: 0.16, draw: drawBrush },
+    { name: 'Sniper scope', zoom: 3.5, raise: 0.3, draw: drawSniper },
+    { name: 'Rangefinder', zoom: 2, raise: 0.24, draw: drawRangefinder },
+    { name: 'Plasma sight', zoom: 2.5, raise: 0.2, draw: drawPlasmaSight }
+  ];
+  const sight = () => SCOPES[GUN_TIERS.indexOf(gun())];
   function updateScope(dt) {
-    const want = (keys.scope || scopeMouse || scopeLatch) && reloadLeft <= 0 && !over;
-    scopeAmt = want ? Math.min(1, scopeAmt + dt / 0.2) : Math.max(0, scopeAmt - dt / 0.15);
+    const want = (keys.scope || scopeMouse || scopeLatch) && reloadLeft <= 0 && !over, sc = sight();
+    scopeAmt = want ? Math.min(1, scopeAmt + dt / sc.raise) : Math.max(0, scopeAmt - dt / 0.15);
     const k = Math.min(1, Math.max(0, (scopeAmt - 0.7) / 0.3));
-    const zoom = 1 + (SCOPE_ZOOM - 1) * k * k * (3 - 2 * k);
+    const zoom = 1 + (sc.zoom - 1) * k * k * (3 - 2 * k);
     if (zoom !== scopeMag) {
       scopeMag = zoom;
       camera.fov = 2 * Math.atan(Math.tan(Math.PI / 6) / zoom) * 180 / Math.PI; // 60° divided by the zoom
@@ -3831,42 +3901,305 @@
     }
   }
 
-  // Looking through the scope: black around a round lens that darkens toward its rim, thick posts from the rim,
-  // and fine lit crosshairs with range ticks. `a` fades it in; `kick` jolts it up for a moment after a shot.
-  function drawScope(a, kick) {
-    const cx = W / 2, cy = H / 2 - kick * 4, R = H * 0.47, inner = R * 0.42;
+  // ---- the view through each sight (drawn on the 2D overlay, 480 x 300 units, aim point in the middle) ----
+  // `a` fades it in; `kick` jolts it up for a moment after a shot.
+  const roundRectPath = (x, y, w, h, r) => {
+    octx.moveTo(x + r, y);
+    octx.arcTo(x + w, y, x + w, y + h, r);
+    octx.arcTo(x + w, y + h, x, y + h, r);
+    octx.arcTo(x, y + h, x, y, r);
+    octx.arcTo(x, y, x + w, y, r);
+    octx.closePath();
+  };
+  // Everything outside the window in `hole` is the sight's housing.
+  function housing(hole, style) {
+    octx.fillStyle = style;
+    octx.beginPath();
+    octx.rect(0, 0, W, H);
+    hole();
+    octx.fill('evenodd');
+  }
+  function tint(hole, style) {
+    octx.fillStyle = style;
+    octx.beginPath();
+    hole();
+    octx.fill();
+  }
+  // Radius on screen of something `angle` radians off the aim, at the current zoom.
+  const screenAngle = (angle) => Math.tan(angle) / Math.tan(camera.fov * Math.PI / 360) * (H / 2);
+
+  // Pistol, red dot: an open window in a slim frame, faintly amber glass with a reflection, and a glowing dot.
+  function drawRedDot(a, kick) {
+    const cx = W / 2, cy = H / 2 - kick * 3, w = 330, h = 228;
+    const hole = () => roundRectPath(cx - w / 2, cy - h / 2 + 8, w, h, 28);
+    housing(hole, 'rgba(14, 14, 17, 0.97)');
+    octx.strokeStyle = 'rgba(130, 130, 140, 0.4)';
+    octx.lineWidth = 2;
+    octx.beginPath(); hole(); octx.stroke();
+    tint(hole, 'rgba(255, 150, 90, 0.05)');
+    const sh = octx.createLinearGradient(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
+    sh.addColorStop(0.3, 'rgba(255, 255, 255, 0)');
+    sh.addColorStop(0.42, 'rgba(255, 255, 255, 0.06)');
+    sh.addColorStop(0.5, 'rgba(255, 255, 255, 0)');
+    tint(hole, sh);
+    octx.fillStyle = 'rgb(46, 46, 52)';
+    octx.fillRect(cx + 60, cy + h / 2 + 18, 24, 7); // brightness buttons
+    octx.fillRect(cx + 90, cy + h / 2 + 18, 24, 7);
+    // A faint dark edge keeps the dot readable on red demons; then the glow, and a white-hot centre.
+    octx.strokeStyle = 'rgba(0, 0, 0, 0.4)';
+    octx.lineWidth = 1.5;
+    octx.beginPath(); octx.arc(cx, cy, 3.6, 0, Math.PI * 2); octx.stroke();
+    const g = octx.createRadialGradient(cx, cy, 0, cx, cy, 10);
+    g.addColorStop(0, 'rgba(255, 70, 50, 1)');
+    g.addColorStop(0.3, 'rgba(255, 40, 30, 0.6)');
+    g.addColorStop(1, 'rgba(255, 40, 30, 0)');
+    octx.fillStyle = g;
+    octx.fillRect(cx - 10, cy - 10, 20, 20);
+    octx.fillStyle = 'rgb(255, 225, 215)';
+    octx.beginPath(); octx.arc(cx, cy, 1.8, 0, Math.PI * 2); octx.fill();
+  }
+
+  // Rapid, holographic: a wide boxy window under a hood, buttons on the housing, a glowing ring with a dot.
+  function drawHolo(a, kick) {
+    const cx = W / 2, cy = H / 2 - kick * 3, w = 360, h = 196;
+    const hole = () => roundRectPath(cx - w / 2, cy - h / 2 - 8, w, h, 10);
+    housing(hole, 'rgba(18, 20, 23, 0.97)');
+    const hood = octx.createLinearGradient(0, cy - h / 2 - 8, 0, cy - h / 2 + 22);
+    hood.addColorStop(0, 'rgba(0, 0, 0, 0.45)');
+    hood.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    tint(hole, hood);
+    tint(hole, 'rgba(120, 210, 255, 0.05)');
+    octx.fillStyle = 'rgb(40, 44, 48)';
+    octx.fillRect(cx - 40, cy + h / 2 + 4, 22, 9);
+    octx.fillRect(cx - 12, cy + h / 2 + 4, 22, 9);
+    octx.fillStyle = 'rgb(77, 255, 122)';
+    octx.fillRect(cx + 22, cy + h / 2 + 7, 3, 3);
     octx.save();
-    octx.globalAlpha = a;
-    const g = octx.createRadialGradient(cx, cy, R * 0.55, cx, cy, R);
+    octx.shadowColor = 'rgba(255, 60, 40, 0.9)';
+    octx.shadowBlur = 5;
+    octx.strokeStyle = 'rgba(255, 85, 55, 0.95)';
+    octx.lineWidth = 1.6;
+    octx.beginPath(); octx.arc(cx, cy, 28, 0, Math.PI * 2); octx.stroke();
+    octx.beginPath();
+    for (const [dx, dy] of [[0, -1], [1, 0], [-1, 0]]) { octx.moveTo(cx + dx * 32, cy + dy * 32); octx.lineTo(cx + dx * 39, cy + dy * 39); }
+    octx.stroke();
+    octx.fillStyle = 'rgba(255, 110, 80, 1)';
+    octx.beginPath(); octx.arc(cx, cy, 1.7, 0, Math.PI * 2); octx.fill();
+    octx.restore();
+  }
+
+  // Shotgun, brush scope: a wide round view, posts from the rim, and a dashed ring the size of the pellet spread,
+  // so you can see what a shot will cover.
+  function drawBrush(a, kick) {
+    const cx = W / 2, cy = H / 2 - kick * 5, R = H * 0.64;
+    const g = octx.createRadialGradient(cx, cy, R * 0.6, cx, cy, R);
     g.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    g.addColorStop(0.6, 'rgba(0, 0, 0, 0.3)');
-    g.addColorStop(0.9, 'rgba(0, 0, 0, 0.9)');
+    g.addColorStop(0.75, 'rgba(0, 0, 0, 0.35)');
+    g.addColorStop(0.95, 'rgba(0, 0, 0, 0.95)');
     g.addColorStop(1, '#000');
     octx.fillStyle = g;
     octx.fillRect(0, 0, W, H);
-    octx.fillStyle = 'rgba(0, 0, 0, 0.92)';
-    octx.fillRect(cx - R, cy - 1.5, R - inner, 3);
-    octx.fillRect(cx + inner, cy - 1.5, R - inner, 3);
-    octx.fillRect(cx - 1.5, cy + inner, 3, R - inner);
-    // The fine lines get a dark edge first, so they show against bright walls as well as dark ones.
-    const lines = (w, style) => {
+    octx.fillStyle = 'rgba(255, 190, 80, 0.04)';
+    octx.fillRect(0, 0, W, H);
+    const rr = screenAngle(GUN_TIERS[2].spread / 2);
+    octx.fillStyle = 'rgba(0, 0, 0, 0.9)';
+    octx.fillRect(cx - R, cy - 2, R - rr - 14, 4);
+    octx.fillRect(cx + rr + 14, cy - 2, R - rr - 14, 4);
+    octx.fillRect(cx - 2, cy + rr + 14, 4, R - rr - 14);
+    octx.setLineDash([7, 5]);
+    octx.lineWidth = 3;
+    octx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+    octx.beginPath(); octx.arc(cx, cy, rr, 0, Math.PI * 2); octx.stroke();
+    octx.lineWidth = 1.4;
+    octx.strokeStyle = 'rgba(255, 195, 80, 0.95)';
+    octx.beginPath(); octx.arc(cx, cy, rr, 0, Math.PI * 2); octx.stroke();
+    octx.setLineDash([]);
+    octx.beginPath(); octx.arc(cx, cy, 3.5, 0, Math.PI * 2); octx.stroke();
+    octx.fillStyle = 'rgba(255, 195, 80, 0.9)';
+    octx.font = '600 8px system-ui, sans-serif';
+    octx.textAlign = 'center';
+    octx.fillText('SPREAD', cx, cy - rr - 5);
+  }
+
+  // Heavy, sniper scope: a tight round view through a long tube, a faint blue coating, thick posts, a fine
+  // crosshair with mil-dots, and a lit centre.
+  function drawSniper(a, kick) {
+    const cx = W / 2, cy = H / 2 - kick * 6, R = H * 0.45, inner = R * 0.5;
+    const g = octx.createRadialGradient(cx, cy, R * 0.55, cx, cy, R);
+    g.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    g.addColorStop(0.55, 'rgba(0, 0, 0, 0.35)');
+    g.addColorStop(0.85, 'rgba(0, 0, 0, 0.92)');
+    g.addColorStop(1, '#000');
+    octx.fillStyle = g;
+    octx.fillRect(0, 0, W, H);
+    octx.fillStyle = 'rgba(90, 140, 255, 0.06)';
+    octx.beginPath(); octx.arc(cx, cy, R, 0, Math.PI * 2); octx.fill();
+    octx.fillStyle = 'rgba(0, 0, 0, 0.93)';
+    octx.fillRect(cx - R, cy - 2, R - inner, 4);
+    octx.fillRect(cx + inner, cy - 2, R - inner, 4);
+    octx.fillRect(cx - 2, cy + inner, 4, R - inner);
+    octx.fillRect(cx - 2, cy - R, 4, R - inner);
+    for (const [w, style] of [[3, 'rgba(255, 255, 255, 0.18)'], [1, 'rgba(0, 0, 0, 0.95)']]) { // light edge, then the line
       octx.fillStyle = style;
-      octx.fillRect(cx - inner, cy - w / 2, inner - 3, w);
-      octx.fillRect(cx + 3, cy - w / 2, inner - 3, w);
-      octx.fillRect(cx - w / 2, cy - inner, w, inner - 3);
-      octx.fillRect(cx - w / 2, cy + 3, w, inner - 3);
-      for (let k = 1; k <= 3; k++) {
-        const d = inner * k / 4;
-        octx.fillRect(cx - d - w / 2, cy - 3, w, 6);
-        octx.fillRect(cx + d - w / 2, cy - 3, w, 6);
-        octx.fillRect(cx - 3, cy + d - w / 2, 6, w);
+      octx.fillRect(cx - inner, cy - w / 2, inner * 2, w);
+      octx.fillRect(cx - w / 2, cy - inner, w, inner * 2);
+      for (let k = 1; k <= 4; k++) {
+        const d = inner * k / 5;
+        for (const [x, y] of [[cx - d, cy], [cx + d, cy], [cx, cy - d], [cx, cy + d]]) {
+          octx.beginPath(); octx.arc(x, y, w === 3 ? 2.4 : 1.6, 0, Math.PI * 2); octx.fill();
+        }
       }
+    }
+    octx.fillStyle = 'rgba(255, 60, 40, 0.95)';
+    octx.beginPath(); octx.arc(cx, cy, 1.2, 0, Math.PI * 2); octx.fill();
+    octx.fillStyle = 'rgba(200, 215, 255, 0.55)';
+    octx.font = '600 8px system-ui, sans-serif';
+    octx.textAlign = 'center';
+    octx.fillText(SCOPES[3].zoom + '×', cx, cy + R * 0.82);
+  }
+
+  // How far the aim reaches: the first demon on the line of fire, or else the wall.
+  function aimRange() {
+    const ca = Math.cos(p.a), sa = Math.sin(p.a);
+    let wall = 30;
+    for (let d = 0.05; d < 30; d += 0.05) if (cellAt(p.x + ca * d, p.y + sa * d) !== '0') { wall = d; break; }
+    let best = wall, demon = false;
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      const dx = e.x - p.x, dy = e.y - p.y, along = dx * ca + dy * sa;
+      if (along <= 0 || along >= best) continue;
+      if (Math.abs(dx * sa - dy * ca) < 0.3 * e.type.size + 0.05) { best = along; demon = true; }
+    }
+    return { dist: best, demon: demon };
+  }
+  // Rocket, rangefinder: an eight-sided window onto a green night-vision picture with scan lines, a chevron to
+  // aim with, the range to whatever is under it, and a ring the size of the rocket's blast at that range.
+  function drawRangefinder(a, kick, t) {
+    const cx = W / 2, cy = H / 2 - kick * 4, rx = 178, ry = 124;
+    const hole = () => {
+      for (let k = 0; k < 8; k++) {
+        const ang = (k + 0.5) * Math.PI / 4;
+        octx[k ? 'lineTo' : 'moveTo'](cx + Math.cos(ang) * rx / Math.cos(Math.PI / 8), cy + Math.sin(ang) * ry / Math.cos(Math.PI / 8));
+      }
+      octx.closePath();
     };
-    lines(3, 'rgba(0, 0, 0, 0.45)');
-    lines(1, 'rgba(255, 80, 45, 0.95)');
+    housing(hole, 'rgba(10, 12, 10, 0.97)');
+    tint(hole, 'rgba(60, 255, 110, 0.11)');
+    octx.save();
+    octx.beginPath(); hole(); octx.clip();
+    octx.fillStyle = 'rgba(0, 20, 0, 0.12)';
+    const off = (t * 18) % 3;
+    for (let y = cy - ry - 3 + off; y < cy + ry; y += 3) octx.fillRect(cx - rx - 20, y, rx * 2 + 40, 1);
+    octx.restore();
+    const rng = aimRange(), green = 'rgba(120, 255, 150, 0.95)';
+    const blast = GUN_TIERS[4].splash + (mods.burst ? 0.5 : 0);
+    const br = screenAngle(Math.atan(blast / Math.max(0.3, rng.dist)));
+    octx.strokeStyle = 'rgba(120, 255, 150, 0.5)';
+    octx.lineWidth = 1;
+    octx.setLineDash([4, 4]);
+    octx.beginPath(); octx.arc(cx, cy, Math.min(br, ry), 0, Math.PI * 2); octx.stroke();
+    octx.setLineDash([]);
+    octx.strokeStyle = green;
+    octx.lineWidth = 1.8;
+    octx.beginPath(); octx.moveTo(cx - 10, cy + 10); octx.lineTo(cx, cy); octx.lineTo(cx + 10, cy + 10); octx.stroke();
+    octx.lineWidth = 1.2;
     octx.beginPath();
-    octx.arc(cx, cy, 1.3, 0, Math.PI * 2);
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) { // corner marks
+      octx.moveTo(cx + sx * 60, cy + sy * 44); octx.lineTo(cx + sx * 48, cy + sy * 44);
+      octx.moveTo(cx + sx * 60, cy + sy * 44); octx.lineTo(cx + sx * 60, cy + sy * 34);
+    }
+    octx.stroke();
+    octx.fillStyle = green;
+    octx.font = '700 10px ui-monospace, Menlo, Consolas, monospace';
+    octx.textAlign = 'left';
+    octx.fillText('RNG ' + (rng.dist >= 29.9 ? '---.-' : rng.dist.toFixed(1).padStart(5, '0')) + ' M', cx + 22, cy + 74);
+    if (rng.demon && Math.floor(t * 4) % 2 === 0) octx.fillText('TARGET', cx + 22, cy + 88);
+    octx.textAlign = 'right';
+    octx.fillText(SCOPES[4].zoom.toFixed(1) + '×', cx - 22, cy + 74);
+  }
+
+  // Plasma, energy sight: a hexagonal lens with a cyan cast and a drifting shimmer, brackets round every demon it
+  // can see (the nearest to your aim marked LOCK), a turning ring round a diamond, and a bar that fills as the gun
+  // recharges between shots.
+  const projV = new THREE.Vector3();
+  function drawPlasmaSight(a, kick, t) {
+    const cx = W / 2, cy = H / 2 - kick * 4, R = H * 0.5;
+    const hole = () => {
+      for (let k = 0; k < 6; k++) octx[k ? 'lineTo' : 'moveTo'](cx + Math.cos(k * Math.PI / 3) * R * 1.3, cy + Math.sin(k * Math.PI / 3) * R);
+      octx.closePath();
+    };
+    housing(hole, 'rgba(4, 10, 14, 0.97)');
+    tint(hole, 'rgba(60, 230, 255, 0.07)');
+    octx.save();
+    octx.beginPath(); hole(); octx.clip();
+    const band = cy - R + ((t * 50) % (R * 2));
+    const bg = octx.createLinearGradient(0, band - 14, 0, band + 14);
+    bg.addColorStop(0, 'rgba(120, 240, 255, 0)');
+    bg.addColorStop(0.5, 'rgba(120, 240, 255, 0.06)');
+    bg.addColorStop(1, 'rgba(120, 240, 255, 0)');
+    octx.fillStyle = bg;
+    octx.fillRect(0, band - 14, W, 28);
+    octx.strokeStyle = 'rgba(110, 240, 255, 0.55)';
+    octx.lineWidth = 2;
+    octx.beginPath(); hole(); octx.stroke();
+    // Brackets round the demons in sight.
+    const marks = [];
+    for (const e of enemies) {
+      if (!e.alive || !e.mesh) continue;
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      projV.set(e.x, 0.42 * e.type.size, e.y).project(camera);
+      if (projV.z > 1 || d < 0.3 || !clearLine(p.x, p.y, e.x, e.y)) continue;
+      const sx = (projV.x + 1) / 2 * W, sy = (1 - projV.y) / 2 * H;
+      if (Math.abs(sx - cx) > R * 1.2 || Math.abs(sy - cy) > R * 0.95) continue;
+      marks.push({ sx: sx, sy: sy, s: Math.max(7, Math.min(34, 46 * e.type.size / d)), d: d, off: Math.hypot(sx - cx, sy - cy) });
+    }
+    marks.sort((m1, m2) => m1.off - m2.off);
+    octx.font = '700 8px ui-monospace, Menlo, Consolas, monospace';
+    octx.textAlign = 'left';
+    marks.forEach((m, k) => {
+      const lock = k === 0 && m.off < 40;
+      octx.strokeStyle = lock ? 'rgba(255, 255, 255, 0.95)' : 'rgba(110, 240, 255, 0.85)';
+      octx.lineWidth = lock ? 1.6 : 1;
+      const s = m.s, c = s * 0.35;
+      octx.beginPath();
+      for (const [ax, ay] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        octx.moveTo(m.sx + ax * s, m.sy + ay * s - ay * c); octx.lineTo(m.sx + ax * s, m.sy + ay * s); octx.lineTo(m.sx + ax * s - ax * c, m.sy + ay * s);
+      }
+      octx.stroke();
+      octx.fillStyle = octx.strokeStyle;
+      octx.fillText((lock ? 'LOCK ' : '') + m.d.toFixed(1), m.sx + s + 3, m.sy - s + 6);
+    });
+    octx.restore();
+    octx.save();
+    octx.shadowColor = 'rgba(80, 230, 255, 0.9)';
+    octx.shadowBlur = 4;
+    octx.strokeStyle = 'rgba(130, 245, 255, 0.95)';
+    octx.lineWidth = 1.5;
+    for (let k = 0; k < 3; k++) { // the turning ring
+      const a0 = t * 1.2 + k * Math.PI * 2 / 3;
+      octx.beginPath(); octx.arc(cx, cy, 22, a0, a0 + 1.2); octx.stroke();
+    }
+    octx.fillStyle = 'rgba(130, 245, 255, 0.95)';
+    octx.beginPath();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { // a diamond of four points round the aim
+      octx.moveTo(cx + dx * 4, cy + dy * 4);
+      octx.lineTo(cx + dx * 10 - dy * 3, cy + dy * 10 - dx * 3);
+      octx.lineTo(cx + dx * 10 + dy * 3, cy + dy * 10 + dx * 3);
+      octx.closePath();
+    }
     octx.fill();
+    const ready = Math.max(0, Math.min(1, 1 - cooldown / (GUN_TIERS[5].cool * mods.cool)));
+    octx.lineWidth = 3;
+    octx.strokeStyle = 'rgba(130, 245, 255, 0.2)';
+    octx.beginPath(); octx.arc(cx, cy, 34, Math.PI * 0.65, Math.PI * 0.35, true); octx.stroke();
+    octx.strokeStyle = ready >= 1 ? 'rgba(160, 255, 255, 0.95)' : 'rgba(110, 240, 255, 0.7)';
+    octx.beginPath(); octx.arc(cx, cy, 34, Math.PI * 0.65, Math.PI * 0.65 - ready * Math.PI * 1.7, true); octx.stroke();
+    octx.restore();
+  }
+  function drawScope(a, kick, t, tierIndex) {
+    octx.save();
+    octx.globalAlpha = a;
+    SCOPES[tierIndex].draw(a, kick, t);
     octx.restore();
   }
 
@@ -3920,7 +4253,7 @@
     // Overlay above the 3D view: the scope picture, red edges when bitten or badly hurt, then the crosshair.
     octx.clearRect(0, 0, W, H);
     const view = Math.min(1, Math.max(0, (scopeAmt - 0.75) / 0.2)); // fades in as the scope reaches your eye
-    if (view > 0) drawScope(view, kick);
+    if (view > 0) drawScope(view, kick, t, tierIndex);
     const low = hp < 35 && !over ? (0.22 + 0.14 * Math.sin(t * 6)) * (1 - hp / 35) : 0;
     const red = Math.min(0.85, hurt * 0.6 + low);
     if (red > 0.01) {
