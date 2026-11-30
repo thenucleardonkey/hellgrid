@@ -1,0 +1,31 @@
+# Uploads the game to itch.io (channel "beta-test") on every push to beta/test.
+# GitHub Pages is not affected: it publishes from the main branch only.
+name: Upload beta to itch.io
+
+on:
+  push:
+    branches: [beta/test]
+  workflow_dispatch:
+
+jobs:
+  itch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare the build folder
+        run: |
+          mkdir build
+          cp index.html build/
+
+      - name: Install butler
+        run: |
+          curl -sSL -o butler.zip https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
+          unzip -q butler.zip -d butler-bin
+          chmod +x butler-bin/butler
+          ./butler-bin/butler -V
+
+      - name: Push to itch.io
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: ./butler-bin/butler push build thenucleardonkey/hellgrid:beta-test --userversion "beta-${GITHUB_SHA::7}"
