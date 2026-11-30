@@ -67,13 +67,14 @@
   .controls {
     width: min(100%, 640px); display: flex; justify-content: space-between; align-items: center; gap: 12px;
   }
-  .move { display: grid; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 56px); gap: 6px; }
+  .move { display: grid; grid-template-columns: repeat(3, 64px); grid-template-rows: 56px 56px 40px; gap: 6px; }
   .move button:nth-child(1) { grid-column: 1; grid-row: 1; }
   .move button:nth-child(2) { grid-column: 2; grid-row: 1; }
   .move button:nth-child(3) { grid-column: 3; grid-row: 1; }
   .move button:nth-child(4) { grid-column: 1; grid-row: 2; }
   .move button:nth-child(5) { grid-column: 2; grid-row: 2; }
   .move button:nth-child(6) { grid-column: 3; grid-row: 2; }
+  .move .jump { grid-column: 1 / 4; grid-row: 3; font-weight: 700; letter-spacing: 0.12em; }
   button {
     font: inherit; color: var(--fg); background: var(--panel);
     border: 1px solid var(--line); border-radius: 12px; cursor: pointer;
@@ -96,11 +97,11 @@
   .scope[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: transparent; }
   .hint { color: var(--muted); margin: 0; text-align: center; font-size: 13px; }
   @media (pointer: coarse) {
-    .move { grid-template-columns: repeat(3, 76px); grid-template-rows: repeat(2, 68px); }
+    .move { grid-template-columns: repeat(3, 76px); grid-template-rows: 68px 68px 48px; }
     .fire { width: 124px; height: 124px; }
   }
   @media (pointer: coarse) and (max-width: 410px) { /* narrow phones: the pad and FIRE fit side by side */
-    .move { grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 64px); }
+    .move { grid-template-columns: repeat(3, 64px); grid-template-rows: 64px 64px 46px; }
     .fire { width: 108px; height: 108px; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -368,6 +369,7 @@
     <button type="button" data-key="strafeL" aria-label="Strafe left">◀</button>
     <button type="button" data-key="back" aria-label="Back">▼</button>
     <button type="button" data-key="strafeR" aria-label="Strafe right">▶</button>
+    <button type="button" class="jump" data-key="jump" aria-label="Jump">JUMP</button>
   </div>
   <div style="display:flex;flex-direction:column;gap:10px;align-items:center">
     <button type="button" class="fire" data-key="fire" aria-label="Fire">FIRE</button>
@@ -376,7 +378,7 @@
     <button type="button" class="talk" id="talk-btn" data-key="talk" aria-label="Hold to talk" hidden>🎤 TALK</button>
   </div>
 </div>
-<p class="hint">WASD or arrows to move, Space or F to fire, R to reload, right mouse button or E to scope. Click the view for mouse look. Esc opens the menu.</p>
+<p class="hint">WASD or arrows to move, Space to jump, F or click to fire, R to reload, right mouse button or E to scope. Click the view for mouse look. Esc opens the menu.</p>
 
 <div class="backdrop" id="settings" hidden>
   <div class="panel-box" role="dialog" aria-modal="true" aria-labelledby="settings-title">
@@ -515,7 +517,7 @@
       </div>
       <small>Opens Hellgrid’s page on GitHub, where you need a free account to post. <a href="https://github.com/thenucleardonkey/hellgrid/issues" target="_blank" rel="noopener">See what others reported</a></small>
     </footer>
-    <p class="home-keys" id="home-keys">WASD move · mouse or arrows turn · Space, F or click to fire · R reload · E or right-click scope · Esc menu</p>
+    <p class="home-keys" id="home-keys">WASD move · mouse or arrows turn · Space jump · F or click to fire · R reload · E or right-click scope · Esc menu</p>
   </div>
 </div>
 
@@ -651,7 +653,7 @@
   const ACTIONS = [
     { id: 'forward', label: 'Forward' }, { id: 'back', label: 'Back' },
     { id: 'turnL', label: 'Turn left' }, { id: 'turnR', label: 'Turn right' },
-    { id: 'strafeL', label: 'Strafe left' }, { id: 'strafeR', label: 'Strafe right' },
+    { id: 'strafeL', label: 'Strafe left' }, { id: 'strafeR', label: 'Strafe right' }, { id: 'jump', label: 'Jump' },
     { id: 'fire', label: 'Fire' }, { id: 'reload', label: 'Reload' }, { id: 'scope', label: 'Scope' },
     { id: 'talk', label: 'Talk (voice chat)' }
   ];
@@ -659,8 +661,8 @@
   const DEFAULT_BINDS = {
     forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'],
     turnL: ['ArrowLeft', null], turnR: ['ArrowRight', null],
-    strafeL: ['KeyA', null], strafeR: ['KeyD', null],
-    fire: ['Space', 'KeyF'], reload: ['KeyR', null], scope: ['KeyE', null], talk: ['KeyV', null]
+    strafeL: ['KeyA', null], strafeR: ['KeyD', null], jump: ['Space', null],
+    fire: ['KeyF', null], reload: ['KeyR', null], scope: ['KeyE', null], talk: ['KeyV', null]
   };
   // pr = max render pixel ratio, tex = level texture size in pixels, aniso = max anisotropic filtering.
   const QUALITY = {
@@ -686,6 +688,13 @@
           for (const a of ACTIONS) {
             const b = saved.binds[a.id];
             if (Array.isArray(b)) s.binds[a.id] = [b[0] || null, b[1] || null];
+          }
+          // Space used to fire. Keys saved before Jump existed hand Space over to it, and Fire keeps its other key
+          // (or gets F). A player who had moved Space to another action keeps it there, and Jump starts unbound.
+          if (!Array.isArray(saved.binds.jump) && s.binds.fire.includes('Space')) {
+            const rest = s.binds.fire.filter((code) => code && code !== 'Space');
+            if (!rest.length && !ACTIONS.some((o) => s.binds[o.id].includes('KeyF'))) rest.push('KeyF');
+            s.binds.fire = [rest[0] || null, rest[1] || null];
           }
           // An action added after the keys were saved (Scope) keeps its default keys only if they are still free.
           for (const a of ACTIONS) {
@@ -831,6 +840,11 @@
     lose: () => sfxTone(220, 40, 1.6, 0.4, 'sawtooth'),
     win: () => { [523, 659, 784, 1047].forEach((f, i) => sfxTone(f, f, 0.3, 0.2, 'triangle', i * 0.15)); },
     perk: () => { [196, 262, 330, 392].forEach((f, i) => sfxTone(f, f * 2, 0.3, 0.12, 'triangle', i * 0.07)); },
+    jump: () => { sfxNoise(0.12, 500, 1400, 0.1, 'bandpass'); sfxTone(150, 210, 0.08, 0.06, 'sine'); },
+    land: () => {
+      sfxNoise(0.1, 600, 90, 0.35); sfxTone(85, 45, 0.12, 0.25, 'sine');
+      if (level.look.snow) sfxNoise(0.09, 4500, 2000, 0.1, 'highpass'); // a crunch in the snow
+    },
     frost: () => { sfxTone(2400, 1700, 0.35, 0.05, 'sine'); sfxTone(3100, 2600, 0.25, 0.03, 'sine', 0.05); sfxNoise(0.3, 6000, 3000, 0.12, 'highpass'); }
   };
   const SHOT_SFX = ['pistol', 'rapid', 'shotgun', 'heavy', 'rocket', 'plasma']; // by gun tier
@@ -920,6 +934,11 @@
 
   let p, hp, ammo, kills, cooldown, flash, over, won, mag, reloadLeft, moving = false;
   let chill = 0; // seconds you stay slowed after an arctic creature's bite
+  // Jumping: jumpZ is how far your feet are off the floor and jumpV how fast that is changing (up is positive).
+  // A jump peaks about a third of a cell up and lasts just over half a second; it is just for moving and doesn't
+  // change what can hit you. Landing dips the view for landT seconds, by landHit (0 to 1).
+  const JUMP_V = 2.3, GRAVITY = 8.4, LAND_T = 0.2;
+  let jumpZ = 0, jumpV = 0, landT = 0, landHit = 0;
   // Scope: scopeAmt runs from 0 (gun at the hip) to 1 (looking through the scope); scopeMag is the current zoom.
   // It is held up by the Scope key, the right mouse button, or the on-screen button (which toggles).
   let scopeAmt = 0, scopeMag = 1, scopeMouse = false, scopeLatch = false;
@@ -3241,17 +3260,19 @@
   // One projectile from `tier`'s gun, fired by `owner` from (x0, y0) along angle `a`. `dmg` already includes perks,
   // and a lucky (Lucky Strike) shot is drawn bigger. `fx` carries the shooter's Piercing Rounds, Ricochet and
   // Hellfire Rounds. A `cosmetic` projectile only shows a shot on screen: online, the host's copy does the damage.
-  function makeBullet(tier, x0, y0, a, dmg, lucky, owner, fx, cosmetic) {
+  // z is how high the shooter was off the floor: a shot fired mid-jump starts up there and drops to the usual
+  // height within a few cells (hits only ever depend on x and y).
+  function makeBullet(tier, x0, y0, a, dmg, lucky, owner, fx, cosmetic, z = 0) {
     const st = BULLET_STYLE[GUN_TIERS.indexOf(tier)];
     const dx = Math.cos(a), dy = Math.sin(a);
     const x = x0 + dx * 0.6, y = y0 + dy * 0.6;
     if (!tier.mat) tier.mat = new THREE.MeshBasicMaterial({ color: tier.shot });
     const mesh = new THREE.Mesh(st.geo, tier.mat);
-    mesh.position.set(x, 0.42, y);
+    mesh.position.set(x, 0.42 + z, y);
     mesh.rotation.y = Math.atan2(dx, dy);
     if (lucky) mesh.scale.setScalar(1.8);
     scene.add(mesh);
-    return { x: x, y: y, dx: dx, dy: dy, speed: tier.speed, life: tier.life, dmg: dmg, splash: tier.splash, mesh: mesh,
+    return { x: x, y: y, z: z, dx: dx, dy: dy, speed: tier.speed, life: tier.life, dmg: dmg, splash: tier.splash, mesh: mesh,
       owner: owner, cosmetic: !!cosmetic, pierce: fx.pierce, bounce: fx.bounce, burst: fx.burst, hits: [] };
   }
 
@@ -3354,7 +3375,8 @@
         }
       }
       if (b.life <= 0) return endShot(b, null);
-      b.mesh.position.set(b.x, 0.42, b.y);
+      b.z *= Math.exp(-7 * dt);
+      b.mesh.position.set(b.x, 0.42 + b.z, b.y);
       return true;
     });
     updateBlasts(dt);
@@ -3544,6 +3566,7 @@
     hp = mods.maxHp; ammo = 72; mag = mods.magSize; reloadLeft = 0;
     kills = 0; cooldown = 0; flash = 0; over = false; won = false;
     scopeLatch = false; scopeAmt = 0;
+    jumpZ = 0; jumpV = 0; landT = 0;
     scopeBtn.setAttribute('aria-pressed', 'false');
     msg.hidden = true;
   }
@@ -3696,12 +3719,31 @@
   }
 
   const NO_KEYS = {};
+  // Gravity pulls you back down after a jump, and the landing dips the view.
+  function fall(dt) {
+    landT = Math.max(0, landT - dt);
+    if (jumpZ === 0 && jumpV === 0) return;
+    jumpZ += (jumpV - GRAVITY * dt / 2) * dt; // exact for steady gravity, so the jump is as high at any frame rate
+    jumpV -= GRAVITY * dt;
+    if (jumpZ > 0) return;
+    landHit = Math.min(1, -jumpV / JUMP_V);
+    landT = LAND_T;
+    jumpZ = 0; jumpV = 0;
+    sfx('land');
+  }
   // Your own player: turning, moving, reloading and firing. `input` is false while a menu is open (online the game
   // carries on behind it), and a player who is down can't act.
   function updateLocal(dt, input) {
+    fall(dt); // even after the game ends, so nobody is left hanging in the air
     if (over) return;
     const k = input && !me.down ? keys : NO_KEYS;
     chill = Math.max(0, chill - dt);
+
+    // Jumping: only from the floor. Holding the key hops again as you land. A chill makes the jump lower.
+    if (k.jump && jumpZ === 0 && jumpV === 0) {
+      jumpV = JUMP_V * (chill > 0 ? 0.8 : 1);
+      sfx('jump');
+    }
 
     // Turning. It slows down with the scope's zoom, so aiming through it stays steady.
     p.a += ((k.turnR ? 1 : 0) - (k.turnL ? 1 : 0)) * 2.4 * dt / scopeMag;
@@ -3756,7 +3798,7 @@
         const lucky = Math.random() < mods.crit;
         shot.push([p.a + aim, lucky ? dmg * 3 : dmg, lucky]);
       }
-      for (const [a, d, lucky] of shot) bullets.push(makeBullet(g, p.x, p.y, a, d, lucky, me, fx, net.role === 'guest'));
+      for (const [a, d, lucky] of shot) bullets.push(makeBullet(g, p.x, p.y, a, d, lucky, me, fx, net.role === 'guest', jumpZ));
       if (net.role) netShot(tier, shot, fx);
       if (g.casing !== null) ejectCasing(g.casing);
       sfx(SHOT_SFX[tier]);
@@ -4206,10 +4248,12 @@
   function render(now) {
     const t = now / 1000;
 
-    // Camera follows the player. Bites and stomping brutes shake it.
+    // Camera follows the player, up into a jump and down a little on landing. Bites and stomping brutes shake it.
     const sk = settings.shake ? shake * shake : 0;
-    camera.position.set(p.x, 0.5 + (Math.random() - 0.5) * 0.04 * sk, p.y);
-    camera.lookAt(p.x + Math.cos(p.a), 0.5, p.y + Math.sin(p.a));
+    const land = landT > 0 ? Math.sin(Math.PI * (1 - landT / LAND_T)) * landHit : 0; // 0 → 1 → 0 over the landing
+    const eyeY = 0.5 + jumpZ - land * 0.045;
+    camera.position.set(p.x, eyeY + (Math.random() - 0.5) * 0.04 * sk, p.y);
+    camera.lookAt(p.x + Math.cos(p.a), eyeY, p.y + Math.sin(p.a));
     if (sk > 0) {
       camera.rotateZ((Math.random() - 0.5) * 0.05 * sk);
       camera.rotateY((Math.random() - 0.5) * 0.03 * sk);
@@ -4236,8 +4280,9 @@
     const kick = flash > 0 ? flash / 0.08 : 0; // 1 right after a shot, fading to 0
     let dip = 0;
     if (reloadLeft > 0) dip = Math.sin((1 - reloadLeft / mods.reloadTime) * Math.PI);
-    const swayY = moving ? Math.sin(t * 9) * 0.008 : Math.sin(t * 2) * 0.002;
-    const hipX = 0.22 + (moving ? Math.sin(t * 4.5) * 0.004 : 0), hipY = -0.2 + swayY - dip * 0.25, hipZ = -0.45 + kick * 0.05;
+    const swayY = moving && jumpZ === 0 ? Math.sin(t * 9) * 0.008 : Math.sin(t * 2) * 0.002;
+    const air = -Math.max(-1, Math.min(1, jumpV / JUMP_V)) * 0.025 - land * 0.02; // the gun lags behind a jump
+    const hipX = 0.22 + (moving ? Math.sin(t * 4.5) * 0.004 : 0), hipY = -0.2 + swayY + air - dip * 0.25, hipZ = -0.45 + kick * 0.05;
     const up = scopeAmt * scopeAmt * (3 - 2 * scopeAmt), sp = shape.userData.scope;
     gunModel.position.set(hipX + (-sp.x - hipX) * up, hipY + (-sp.y - hipY) * up, hipZ + (-0.12 - sp.eye - hipZ) * up);
     gunModel.rotation.set((kick * 0.07 - dip * 0.1) * (1 - up), 0, dip * 0.4 * (1 - up));
@@ -4631,7 +4676,8 @@
   function mine(role) {
     return {
       v: NETV, r: role, n: net.nick, ep: net.ep, x: +p.x.toFixed(2), y: +p.y.toFixed(2), a: +wrap(p.a).toFixed(3),
-      pk: net.myPick, pr: taken.map((k) => k.id).join(','), sh: net.myShots
+      pk: net.myPick, pr: taken.map((k) => k.id).join(','), sh: net.myShots,
+      ...(jumpZ > 0 ? { z: +jumpZ.toFixed(2) } : {}) // height off the floor, only while jumping
     };
   }
   // The host adds the world: phase, wave, perk timer, demons, pickups and every player's health and score.
@@ -4700,7 +4746,7 @@
       const fx = { pierce: flags & 1 ? 1 : 0, bounce: flags & 2 ? 1 : 0, burst: !!(flags & 4) };
       for (let i = 5; i + 1 < sh.length; i += 2) {
         const a = num(sh[i], -4000, 4000, 0) / 1000, d8 = num(sh[i + 1], -400, 400, 8);
-        bullets.push(makeBullet(g, x, y, a, Math.abs(d8) / 8, d8 < 0, real ? rec : null, fx, !real));
+        bullets.push(makeBullet(g, x, y, a, Math.abs(d8) / 8, d8 < 0, real ? rec : null, fx, !real, rec.z));
       }
       rec.flash = 0.1;
       if (Math.hypot(x - p.x, y - p.y) < 10) sfx(SHOT_SFX[GUN_TIERS.indexOf(g)]);
@@ -4714,7 +4760,7 @@
     let color = 0;
     while (used.has(color) && color < PLAYER_COLORS.length - 1) color++;
     return {
-      local: false, id: peer, nick: 'Player', isHost: false, color: color, x: at.x, y: at.y, a: 0, hp: 100, kills: 0,
+      local: false, id: peer, nick: 'Player', isHost: false, color: color, x: at.x, y: at.y, z: 0, a: 0, hp: 100, kills: 0,
       down: false, windUsed: false, mods: modsFrom([]), perks: '', picked: 0, ammoGiven: 0, rs: 1, sx: at.x, sy: at.y,
       flash: 0, avatar: null
     };
@@ -4726,6 +4772,7 @@
     rec.x = num(st.x, 0.5, MAP[0].length - 0.5, rec.x);
     rec.y = num(st.y, 0.5, MAP.length - 0.5, rec.y);
     rec.a = num(st.a, -10, 10, rec.a);
+    rec.z = num(st.z, 0, 0.6, 0);
     rec.picked = int(st.pk, 0, 99, 0);
     const perks = typeof st.pr === 'string' ? st.pr.slice(0, 300) : '';
     if (perks !== rec.perks) {
@@ -5017,7 +5064,7 @@
   function updateAvatars(dt) {
     const f = Math.min(1, dt * 14);
     for (const o of others) {
-      if (!o.avatar) { o.avatar = makeAvatar(o.color); o.avatar.x = o.x; o.avatar.y = o.y; o.avatar.a = o.a; }
+      if (!o.avatar) { o.avatar = makeAvatar(o.color); o.avatar.x = o.x; o.avatar.y = o.y; o.avatar.z = 0; o.avatar.a = o.a; }
       const av = o.avatar;
       if (av.color !== o.color) paintAvatar(av, o.color);
       const label = (isTalking(o) ? '🔊 ' : '') + (o.down ? o.nick + ' · down' : o.nick);
@@ -5026,12 +5073,14 @@
       av.x += (o.x - av.x) * f;
       av.y += (o.y - av.y) * f;
       av.a += wrap(o.a - av.a) * f;
+      av.z += ((o.z || 0) - av.z) * Math.min(1, dt * 20);
       const speed = Math.hypot(av.x - ox, av.y - oy) / Math.max(dt, 1e-3);
       av.step += dt * 11 * Math.min(1, speed / 1.5);
-      const swing = Math.sin(av.step) * 0.6 * Math.min(1, speed / 1.5);
+      const airborne = av.z > 0.03;
+      const swing = airborne ? 0.35 : Math.sin(av.step) * 0.6 * Math.min(1, speed / 1.5); // legs apart mid-jump
       av.legs[0].rotation.x = swing;
       av.legs[1].rotation.x = -swing;
-      av.root.position.set(av.x, 0, av.y);
+      av.root.position.set(av.x, av.z, av.y);
       av.root.visible = Math.hypot(av.x - p.x, av.y - p.y) > 0.35; // never drawn around your own camera
       av.root.rotation.y = Math.atan2(Math.cos(av.a), Math.sin(av.a));
       av.body.rotation.z = o.down ? Math.PI / 2 : 0;
