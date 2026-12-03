@@ -138,6 +138,8 @@
   .shop-row.owned { border-color: #6a8a4a; }
   .shop-row.owned .shop-act { color: #9fdf6a; }
   .shop-row.locked { opacity: 0.6; }
+  .shop-row.shop-head { background: #2a1a12; border-color: #8a6a3a; }
+  .shop-row.shop-head b { font-size: 16px; color: #ffd890; }
   .home-coins { float: right; color: #ffd890; letter-spacing: 0.04em; }
   .home-coins:empty { display: none; }
   .level-tile { position: relative; }
@@ -767,26 +769,82 @@
   };
   const POISON_DPS = 1.5, POISON_MAX = 4; // venom: health lost per second (before difficulty and armour), most seconds held
 
-  // ---- progress: coins, armour and the arsenal (saved in this browser) ----
-  // Gear comes in tiers. Tier 0 is what everyone starts with: no armour and the standard guns. Tier t goes on sale in
-  // the plaza once level t has been cleared, and its whole set (armour and all six guns) costs exactly three clears of
-  // level t. Level n's creatures are made for tier n - 1: their health grows with that tier's gun damage and their
-  // bites with what its armour stops, so fully kitted you meet them about as The Pit is with the standard kit, and
-  // without the gear they're close to unbeatable. Gun upgrades are bought one gun at a time: each replaces that gun in
-  // the rotation with a stronger one. A new level needs a new tier here (and a reward of its own).
+  // ---- progress: coins, armour and loadouts (saved in this browser) ----
+  // Gear comes in tiers. Tier 0 is what everyone starts with: no armour and the standard rotation (GUN_TIERS). Tier t
+  // goes on sale in the plaza once level t has been cleared: a suit of armour and a loadout of six new weapons, one
+  // for each place in the rotation (your guns still change every few kills, from the first to the sixth). The whole
+  // tier costs exactly three clears of level t, and level t + 1 stays shut until you own all of it. `power` is roughly
+  // how much harder a tier's weapons hit than the standard ones, and `cut` how much its armour stops; level n's
+  // creatures are made for tier n - 1 and then some (HARDER per level), so each level is harder than the last even
+  // with the gear it asks for. A new level needs a new tier here (and a reward of its own).
   const GEAR = [
-    { name: 'Standard', gun: 1, armour: null },
-    { name: 'Brimstone', gun: 2.5, armour: { name: 'Brimstone Plate', cut: 0.5 }, body: 0x7a2e1c, barrel: 0x3e1a12, glow: 0xff6a2a, shot: 0xff7a3a },
-    { name: 'Frostforged', gun: 6, armour: { name: 'Frostforged Mail', cut: 0.75 }, body: 0x5f8fb0, barrel: 0x2c4a62, glow: 0x8fe8ff, shot: 0x9ff0ff },
-    { name: 'Venomfang', gun: 14, armour: { name: 'Venomfang Scale', cut: 0.875 }, body: 0x46743a, barrel: 0x22401a, glow: 0x9dff3a, shot: 0xb4ff4a }
+    { name: 'Standard', power: 1, armour: null },
+    { name: 'Hunter’s Arsenal', power: 2.5, armour: { name: 'Ironhide Coat', cut: 0.5 },
+      look: { body: 0x3a3c42, barrel: 0x26262b, glow: 0xff8a3a } },
+    { name: 'Storm Arsenal', power: 6, armour: { name: 'Stormguard Mail', cut: 0.75 },
+      look: { body: 0xc8ccd2, barrel: 0x34465a, glow: 0x6fd8ff, finish: 'ceramic' } },
+    { name: 'Void Arsenal', power: 14, armour: { name: 'Voidweave Armour', cut: 0.875 },
+      look: { body: 0x1c1624, barrel: 0x3a2a54, glow: 0xb070ff } }
   ];
-  // Prices in twentieths of the level's reward: armour 18, the guns 4 to 10 (60 in all, three rewards).
+  const HARDER = 0.25; // each level after the first is this much harder again than the gear made for it
+  // The standard rotation, filled in with what every weapon has: its place in the rotation (slot), tier, sight type
+  // (one of the six SCOPES), projectile style, shot sound, and built-in effects (none).
+  ['slug', 'tracer', 'pellet', 'orb', 'rocket', 'plasma'].forEach((style, i) => Object.assign(GUN_TIERS[i], {
+    slot: i, tier: 0, sight: i, style: style, sfx: ['pistol', 'rapid', 'shotgun', 'heavy', 'rocket', 'plasma'][i],
+    pierce: 0, bounce: 0, burst: false, chain: 0, home: 0, ammo: 1
+  }));
+  // The loadouts. Besides the usual stats: pierce = demons a shot passes through, bounce = walls it ricochets off,
+  // burst = it bursts where it lands (half damage round about), chain = demons its lightning jumps on to (60% each),
+  // home = how fast it turns towards a demon ahead (radians a second), ammo = rounds used per shot (on average).
+  const WP = (o) => Object.assign({ pellets: 1, spread: 0, splash: 0, life: 1.4, casing: null, pierce: 0, bounce: 0, burst: false, chain: 0, home: 0, ammo: 1 }, o);
+  const LOADOUTS = [GUN_TIERS, [
+    WP({ name: 'Hand Cannon', model: 'cannon', dmg: 2.4, cool: 0.38, speed: 24, pierce: 1, shot: 0xffc060, casing: 0xc9a24a, style: 'slug', sfx: 'cannon', sight: 0,
+      text: 'A heavy revolver. Each round goes through the first demon it hits.' }),
+    WP({ name: 'Carbine', model: 'carbine', dmg: 2, cool: 0.15, speed: 30, shot: 0xffa040, casing: 0xc9a24a, style: 'tracer', sfx: 'rapid', sight: 1,
+      text: 'A quick semi-automatic rifle.' }),
+    WP({ name: 'Flak Cannon', model: 'flak', dmg: 1.9, cool: 0.8, pellets: 8, spread: 0.26, speed: 20, life: 0.9, bounce: 1, shot: 0xffd080, casing: 0xb8362b, style: 'pellet', sfx: 'shotgun', sight: 2,
+      text: 'Eight pellets that ricochet off a wall.' }),
+    WP({ name: 'Railgun', model: 'rail', dmg: 9, cool: 0.75, speed: 45, life: 0.8, pierce: 4, shot: 0x8fd8ff, style: 'beam', sfx: 'rail', sight: 3,
+      text: 'A magnetic slug that punches through four demons in a row.' }),
+    WP({ name: 'Grenade Launcher', model: 'grenade', dmg: 7.5, cool: 0.85, speed: 10, life: 2.2, splash: 1.4, bounce: 2, shot: 0x8a9a3a, style: 'grenade', sfx: 'thump', sight: 4,
+      text: 'Grenades that bounce off walls before they blow.' }),
+    WP({ name: 'Flamethrower', model: 'flame', dmg: 0.75, cool: 0.07, pellets: 2, spread: 0.12, speed: 9, life: 0.42, pierce: 1, ammo: 0.2, shot: 0xff7a20, style: 'flame', sfx: 'flame', sight: 1,
+      text: 'A short, roaring jet of fire that sweeps through demons and sips fuel.' })
+  ], [
+    WP({ name: 'Arc Pistol', model: 'arc', dmg: 5, cool: 0.3, speed: 30, chain: 1, shot: 0x9fe8ff, style: 'spark', sfx: 'zap', sight: 1,
+      text: 'Its bolt arcs on to a second demon.' }),
+    WP({ name: 'Needler', model: 'needler', dmg: 3, cool: 0.09, speed: 32, pierce: 1, shot: 0xc8f4ff, style: 'needle', sfx: 'needle', sight: 0,
+      text: 'A stream of crystal needles that pass through the first demon.' }),
+    WP({ name: 'Scatter Laser', model: 'scatter', dmg: 6, cool: 0.7, pellets: 7, spread: 0.22, speed: 36, life: 0.7, shot: 0x7fe0ff, style: 'beam', sfx: 'laser', sight: 2,
+      text: 'Seven beams in a fan.' }),
+    WP({ name: 'Lance', model: 'lance', dmg: 21, cool: 0.7, speed: 50, life: 0.8, pierce: 5, shot: 0xbff0ff, style: 'beam', sfx: 'lance', sight: 3,
+      text: 'A spear of light through five demons.' }),
+    WP({ name: 'Cluster Mortar', model: 'mortar', dmg: 18, cool: 0.9, speed: 11, life: 2, splash: 1.6, burst: true, shot: 0x9ab8d0, style: 'grenade', sfx: 'thump', sight: 4,
+      text: 'A shell that bursts into a wide blast.' }),
+    WP({ name: 'Storm Caller', model: 'storm', dmg: 7.5, cool: 0.16, speed: 24, chain: 2, shot: 0x6fd8ff, style: 'orb', sfx: 'zap', sight: 5,
+      text: 'Ball lightning that leaps on to two more demons.' })
+  ], [
+    WP({ name: 'Seeker', model: 'seeker', dmg: 11, cool: 0.28, speed: 18, home: 4, life: 2, shot: 0xd08aff, style: 'orb', sfx: 'void', sight: 5,
+      text: 'Bolts that steer themselves into demons.' }),
+    WP({ name: 'Shredder', model: 'shredder', dmg: 6, cool: 0.075, speed: 26, bounce: 1, shot: 0xe0b0ff, style: 'disc', sfx: 'needle', sight: 1,
+      text: 'Spinning discs that ricochet off a wall.' }),
+    WP({ name: 'Void Scatter', model: 'vscatter', dmg: 9.5, cool: 0.7, pellets: 9, spread: 0.3, speed: 22, life: 0.8, pierce: 1, shot: 0xb070ff, style: 'pellet', sfx: 'void', sight: 2,
+      text: 'Nine shards of nothing, each through a demon.' }),
+    WP({ name: 'Singularity Rifle', model: 'singularity', dmg: 60, cool: 0.85, speed: 40, life: 1, pierce: 8, shot: 0x2a0a3a, style: 'void', sfx: 'lance', sight: 3,
+      text: 'A sliver of black hole that tears through everything in its path.' }),
+    WP({ name: 'Nova Launcher', model: 'nova', dmg: 40, cool: 0.9, speed: 12, life: 2.2, splash: 2.2, home: 1.5, shot: 0xffb0ff, style: 'rocket', sfx: 'rocket', sight: 4,
+      text: 'A homing star that goes nova.' }),
+    WP({ name: 'Annihilator', model: 'annihilator', dmg: 22, cool: 0.13, speed: 34, pierce: 2, chain: 1, shot: 0xc890ff, style: 'plasma', sfx: 'void', sight: 5,
+      text: 'A torrent of void fire that pierces and arcs.' })
+  ]];
+  LOADOUTS.forEach((list, t) => list.forEach((w, i) => Object.assign(w, { slot: i, tier: t })));
+  // Prices in twentieths of the level's reward: armour 18, the weapons 4 to 10 (60 in all, three rewards).
   const ARMOUR_PRICE = 18, GUN_PRICE = [4, 5, 6, 8, 9, 10];
   const tierPrice = (t, units) => units * LEVELS[t - 1].reward / 20;
-  // What level n's creatures are made for: the gear of tier n - 1 (past the last tier, the last one).
+  // What level n's creatures are made for: the gear of tier n - 1 (past the last tier, the last one), made harder.
   function foeOf(lv) {
-    const g = GEAR[Math.min(GEAR.length - 1, Math.max(0, lv.id - 1))];
-    return { hp: g.gun, dmg: 1 / (1 - (g.armour ? g.armour.cut : 0)) };
+    const g = GEAR[Math.min(GEAR.length - 1, Math.max(0, lv.id - 1))], hard = 1 + HARDER * Math.max(0, lv.id - 1);
+    return { hp: g.power * hard, dmg: hard / (1 - (g.armour ? g.armour.cut : 0)) };
   }
   let foe = { hp: 1, dmg: 1 };
   const PROGRESS_KEY = 'hellgrid.progress.v1';
@@ -808,11 +866,19 @@
   function saveProgress() {
     try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); } catch (e) { /* this visit only */ }
   }
-  const levelOpen = (n) => n === 1 || progress.cleared[n - 2] > 0; // a level opens once the one before is cleared
+  // Tier t is on sale once level t is cleared; you own it when you have its armour and all six of its weapons; and
+  // level n opens only when you own tier n - 1.
   const tierOnSale = (t) => t > 0 && t < GEAR.length && LEVELS[t - 1] && progress.cleared[t - 1] > 0;
+  const tierBought = (t) => (progress.armour >= t ? 1 : 0) + progress.guns.filter((g) => g >= t).length; // of 7
+  const ownsTier = (t) => tierBought(t) === 7;
+  const levelOpen = (n) => n === 1 || ownsTier(n - 1);
+  const lockedWhy = (n) => (progress.cleared[n - 2] > 0
+    ? 'Buy ' + GEAR[n - 1].armour.name + ' and the ' + GEAR[n - 1].name + ' (' + tierBought(n - 1) + ' of 7)'
+    : 'Clear ' + LEVELS[n - 2].name + ', then buy its gear');
   const armourCut = () => (GEAR[progress.armour].armour ? GEAR[progress.armour].armour.cut : 0);
   const gunTier = (slot) => progress.guns[slot];
-  const gunName = (slot) => (gunTier(slot) ? GEAR[gunTier(slot)].name + ' ' : '') + GUN_TIERS[slot].name;
+  const weaponIn = (slot) => LOADOUTS[gunTier(slot)][slot]; // your weapon in that place of the rotation
+  const gunName = (slot) => weaponIn(slot).name;
   // Clearing a level: count it and pay its reward (alone, or as one of a team that cleared it).
   function payClear(lv) {
     if (!lv || !lv.reward) return 0;
@@ -1078,6 +1144,15 @@
     lose: () => sfxTone(220, 40, 1.6, 0.4, 'sawtooth'),
     win: () => { [523, 659, 784, 1047].forEach((f, i) => sfxTone(f, f, 0.3, 0.2, 'triangle', i * 0.15)); },
     perk: () => { [196, 262, 330, 392].forEach((f, i) => sfxTone(f, f * 2, 0.3, 0.12, 'triangle', i * 0.07)); },
+    cannon: () => { sfxNoise(0.2, 2200, 220, 0.75); sfxTone(150, 45, 0.22, 0.3, 'sawtooth'); },
+    rail: () => { sfxTone(2600, 260, 0.28, 0.12, 'sawtooth'); sfxNoise(0.15, 5000, 1500, 0.3, 'highpass'); sfxTone(90, 50, 0.2, 0.25, 'sine'); },
+    thump: () => { sfxTone(130, 55, 0.16, 0.35, 'sine'); sfxNoise(0.18, 700, 120, 0.4); },
+    flame: () => sfxNoise(0.14, 1100, 450, 0.18, 'bandpass'),
+    zap: () => { sfxTone(1900, 180, 0.09, 0.1, 'square'); sfxNoise(0.07, 7000, 3000, 0.18, 'highpass'); },
+    needle: () => sfxTone(2800, 1900, 0.05, 0.07, 'triangle'),
+    laser: () => { sfxTone(1700, 420, 0.16, 0.12, 'sine'); sfxTone(2500, 800, 0.14, 0.07, 'sine'); },
+    lance: () => { sfxTone(900, 2400, 0.12, 0.1, 'sawtooth'); sfxTone(2400, 300, 0.3, 0.12, 'sine', 0.1); sfxNoise(0.2, 3000, 600, 0.25, 'bandpass'); },
+    void: () => { sfxTone(320, 70, 0.3, 0.2, 'sine'); sfxTone(95, 40, 0.3, 0.15, 'sawtooth'); },
     buy: () => { [880, 1320, 1760].forEach((f, i) => sfxTone(f, f, 0.12, 0.12, 'triangle', i * 0.06)); sfxNoise(0.08, 6000, 4000, 0.1, 'highpass'); },
     venom: () => { sfxNoise(0.4, 2600, 7000, 0.18, 'highpass'); sfxTone(520, 170, 0.3, 0.08, 'sine'); sfxNoise(0.12, 900, 300, 0.25); },
     splat: () => { sfxNoise(0.14, 1200, 250, 0.22); sfxTone(260, 90, 0.1, 0.06, 'sine'); },
@@ -1089,7 +1164,6 @@
     },
     frost: () => { sfxTone(2400, 1700, 0.35, 0.05, 'sine'); sfxTone(3100, 2600, 0.25, 0.03, 'sine', 0.05); sfxNoise(0.3, 6000, 3000, 0.12, 'highpass'); }
   };
-  const SHOT_SFX = ['pistol', 'rapid', 'shotgun', 'heavy', 'rocket', 'plasma']; // by gun tier
   function sfx(name) {
     if (actx && actx.state === 'running') SFX[name]();
   }
@@ -2082,7 +2156,8 @@
 
   // Materials are cached per colour and kind, so every gun can share them.
   // [metalness, roughness, bumpScale] for each textured kind.
-  const GUN_SURFACE = { grip: [0.05, 0.85, 0.02], wood: [0, 0.6, 0.012], metal: [0.85, 0.32, 0.004] };
+  // [metalness, roughness, bump]. Ceramic (the Storm loadout's white shells) uses the metal's texture, but isn't metal.
+  const GUN_SURFACE = { grip: [0.05, 0.85, 0.02], wood: [0, 0.6, 0.012], metal: [0.85, 0.32, 0.004], ceramic: [0.05, 0.3, 0.002] };
   const matCache = {};
   // One shared texture per kind, drawn at the current Quality size. A size change redraws them.
   const gunTextures = {};
@@ -2114,8 +2189,8 @@
       m = new THREE.MeshStandardMaterial({
         color: new THREE.Color(color).multiplyScalar(1.15), metalness: sf[0], roughness: sf[1], bumpScale: sf[2], envMapIntensity: 0.8
       });
-      m.userData.kind = k;
-      m.map = m.bumpMap = gunTexture(k);
+      m.userData.kind = k === 'ceramic' ? 'metal' : k; // the texture it uses
+      m.map = m.bumpMap = gunTexture(m.userData.kind);
     }
     matCache[key] = m;
     return m;
@@ -2200,16 +2275,16 @@
     x.fillRect(0, 0, 128, 128);
     return new THREE.CanvasTexture(c);
   })() });
-  function buildGun(i, tier) {
-    const g = new THREE.Group();
-    const body = mat(tier.body, 'metal');
-    const barrel = mat(tier.barrel, 'metal');
+  // The parts and materials every gun model is made from: `look` gives the body, barrel and glow colours.
+  function gunKit(g, look, i) {
+    const body = mat(look.body, look.finish || 'metal');
+    const barrel = mat(look.barrel, 'metal');
     const dark = mat(0x18181c, 'dark');
     const steel = mat(0x8a8f98, 'metal');
     const grip = mat(0x2a211b, 'grip');
     const brass = mat(0xc9a24a, 'metal');
     const wood = mat(0x6b4423, 'wood');
-    const glow = mat(tier.glow || (i === 4 ? 0xff3d2b : 0x6ff0ff), 'glow');
+    const glow = mat(look.glow || (i === 4 ? 0xff3d2b : 0x6ff0ff), 'glow');
     const add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => {
       const mesh = new THREE.Mesh(geo, m);
       mesh.position.set(x, y, z);
@@ -2229,7 +2304,19 @@
       add(rbox(0.012, 0.04, 0.008), dark, 0, y - 0.017, z - 0.037);
       add(rbox(0.008, 0.03, 0.01), steel, 0, y - 0.012, z + 0.006, 0.35);
     };
-
+    const glass = (w, h, color, x, y, z, tilt = 0) => add(new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }), x, y, z, tilt);
+    const ring = (r, y, z, base) => { // a scope ring round a tube of radius r, standing on the gun at height base
+      add(new THREE.TorusGeometry(r + 0.0025, 0.0035, 8, 28), dark, 0, y, z);
+      const y0 = base - 0.004, y1 = y - r + 0.004;
+      add(rbox(0.028, y1 - y0, 0.016), dark, 0, (y0 + y1) / 2, z);
+    };
+    return { g, add, box, cyl, tube, bore, trigger, glass, ring, body, barrel, dark, steel, grip, brass, wood, glow, Z90 };
+  }
+  // The standard guns (the default rotation). Each has its own sight (fitSight).
+  function buildGun(i, tier) {
+    const g = new THREE.Group(), K = gunKit(g, tier, i);
+    const { add, box, cyl, tube, bore, trigger, body, barrel, dark, steel, grip, brass, wood, glow, Z90 } = K;
     if (i === 0) { // Pistol: serrated slide, exposed barrel, three-dot sights, hammer, polymer frame
       add(rbox(0.105, 0.08, 0.32), body, 0, 0.03, -0.13);
       for (let k = 0; k < 6; k++) add(box(0.108, 0.05, 0.006), dark, 0, 0.033, -0.005 - k * 0.012); // rear serrations
@@ -2324,18 +2411,20 @@
       trigger(-0.06, -0.02);
       add(rbox(0.08, 0.17, 0.085), grip, 0, -0.13, 0.0, -0.22);
     }
-    // Each gun has its own sight (their views are drawn by SCOPES below). Parts are placed on the gun's top
-    // surface; eyeY is the height of the sight line and eyeZ the back end, where your eye goes to look through.
-    const glass = (w, h, color, x, y, z, tilt = 0) => add(new THREE.PlaneGeometry(w, h),
-      new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }), x, y, z, tilt);
-    const ring = (r, y, z, base) => { // a scope ring round a tube of radius r, standing on the gun at height base
-      add(new THREE.TorusGeometry(r + 0.0025, 0.0035, 8, 28), dark, 0, y, z);
-      const y0 = base - 0.004, y1 = y - r + 0.004;
-      add(rbox(0.028, y1 - y0, 0.016), dark, 0, (y0 + y1) / 2, z);
-    };
+    g.userData.scope = fitSight(K, i);
+    g.userData.muzzleZ = [-0.34, -0.55, -0.76, -0.68, -0.62, -0.55][i]; // for the flash
+    return g;
+  }
+  // Fits sight `type` (0..5, whose views are drawn by SCOPES) on a gun. Each type stands on a top surface at its
+  // usual height (SIGHT_BASE) and place; dy and dz move it to another gun's top. Returns where the eye goes: eyeY is
+  // the height of the sight line and eyeZ the back end, where your eye goes to look through.
+  const SIGHT_BASE = [0.07, 0.095, 0.075, 0.14, 0.115, 0.09];
+  function fitSight(K, type, dy = 0, dz = 0) {
+    const { add, box, cyl, tube, glass, ring, dark, steel, grip, glow, Z90 } = K;
+    const i = type;
     let eyeY, eyeZ;
     if (i === 0) { // Pistol: a red-dot reflex sight, a low open frame with a tilted window and the LED behind it
-      const b = 0.07, z = -0.07;
+      const b = 0.07 + dy, z = -0.07 + dz;
       add(rbox(0.05, 0.012, 0.064), dark, 0, b + 0.006, z);
       for (const x of [-0.022, 0.022]) add(rbox(0.007, 0.042, 0.014), dark, x, b + 0.033, z - 0.022);
       add(rbox(0.052, 0.008, 0.016), dark, 0, b + 0.056, z - 0.022, -0.12);
@@ -2344,7 +2433,7 @@
       add(rbox(0.012, 0.008, 0.012), steel, 0.026, b + 0.01, z + 0.012);                          // brightness button
       eyeY = b + 0.034; eyeZ = z + 0.035;
     } else if (i === 1) { // Rapid: a holographic sight, a hooded box with two windows, a battery cap and buttons
-      const b = 0.095, z = -0.1;
+      const b = 0.095 + dy, z = -0.1 + dz;
       add(rbox(0.058, 0.016, 0.1), dark, 0, b + 0.008, z);
       for (const x of [-0.026, 0.026]) add(rbox(0.007, 0.05, 0.075), dark, x, b + 0.04, z - 0.005);
       add(rbox(0.06, 0.008, 0.085), dark, 0, b + 0.068, z - 0.008);
@@ -2355,7 +2444,7 @@
       add(box(0.004, 0.004, 0.002), mat(0x4dff7a, 'glow'), 0.016, b + 0.017, z + 0.05);           // power light
       eyeY = b + 0.04; eyeZ = z + 0.05;
     } else if (i === 2) { // Shotgun: a short, fat brush scope with a wide objective and a flip-up cap
-      const b = 0.075, y = 0.112, z = -0.07;
+      const b = 0.075 + dy, y = 0.112 + dy, z = -0.07 + dz;
       tube(0.021, 0.07, 0, y, z, dark);
       add(cyl(0.032, 0.04, 0.021), dark, 0, y, z - 0.055, Z90);
       add(cyl(0.021, 0.025, 0.027), dark, 0, y, z + 0.047, Z90);
@@ -2366,7 +2455,7 @@
       for (const rz of [z - 0.018, z + 0.025]) ring(0.021, y, rz, b);
       eyeY = y; eyeZ = z + 0.078;
     } else if (i === 3) { // Heavy: a long sniper scope, with a big objective, sunshade, tall turrets and a side knob
-      const b = 0.14, y = 0.17, z = -0.09;
+      const b = 0.14 + dy, y = 0.17 + dy, z = -0.09 + dz;
       tube(0.019, 0.2, 0, y, z, dark);
       add(cyl(0.034, 0.055, 0.019), dark, 0, y, z - 0.125, Z90);
       tube(0.034, 0.05, 0, y, z - 0.175, dark);
@@ -2380,7 +2469,7 @@
       for (const rz of [z - 0.055, z + 0.075]) ring(0.019, y, rz, b);
       eyeY = y; eyeZ = z + 0.16;
     } else if (i === 4) { // Rocket: an electronic rangefinder box, a big lens and a laser emitter at the front
-      const b = 0.115, y = 0.158, z = -0.16;
+      const b = 0.115 + dy, y = 0.158 + dy, z = -0.16 + dz;
       add(rbox(0.03, y - b - 0.02, 0.05), dark, 0, (b + y - 0.025) / 2, z);
       add(rbox(0.064, 0.05, 0.11), dark, 0, y, z);
       add(rbox(0.066, 0.012, 0.09), mat(0x4a5a3a, 'metal'), 0, y + 0.03, z + 0.004);
@@ -2393,7 +2482,7 @@
       add(cyl(0.008, 0.014), steel, 0.039, y + 0.006, z + 0.02, 0, 0, Z90);
       eyeY = y; eyeZ = z + 0.086;
     } else { // Plasma: an energy sight, two glowing hexagonal rings on stalks, a hex lens and a floating crystal
-      const b = 0.09, y = 0.145, z = -0.12;
+      const b = 0.09 + dy, y = 0.145 + dy, z = -0.12 + dz;
       add(rbox(0.036, 0.022, 0.09), dark, 0, b + 0.011, z);
       for (const dz of [-0.035, 0.035]) {
         add(rbox(0.006, y - b - 0.045, 0.006), steel, 0, (b + 0.022 + y - 0.024) / 2, z + dz);
@@ -2404,26 +2493,272 @@
       add(new THREE.OctahedronGeometry(0.007), glow, 0, y + 0.034, z);
       eyeY = y; eyeZ = z + 0.05;
     }
-    g.userData.scope = { x: 0, y: eyeY, eye: eyeZ };
-    // Muzzle position for this model, for the flash.
-    g.userData.muzzleZ = [-0.34, -0.55, -0.76, -0.68, -0.62, -0.55][i];
+    return { x: 0, y: eyeY, eye: eyeZ };
+  }
+
+  // The loadouts' weapons. Each model function builds a gun from the kit (in its loadout's colours) and says where
+  // its top is (the sight stands there), how far to move the sight back or forward, and where its muzzle is.
+  const WEAPON_MODELS = {
+    // Hunter's Arsenal: blued steel, wood and brass, with a hot orange glow.
+    cannon(K) { // a long-barrelled revolver: octagonal barrel, top rib, a six-chambered cylinder, hammer, wooden grip
+      const { add, bore, trigger, body, barrel, dark, steel, wood, brass, Z90 } = K;
+      add(new THREE.CylinderGeometry(0.03, 0.03, 0.34, 8), barrel, 0, 0.035, -0.29, Z90);
+      bore(0.016, 0, 0.035, -0.461);
+      add(rbox(0.016, 0.014, 0.32), dark, 0, 0.07, -0.28);
+      add(rbox(0.016, 0.022, 0.012), dark, 0, 0.085, -0.43);
+      add(rbox(0.075, 0.09, 0.14), body, 0, 0.02, -0.06);
+      add(new THREE.CylinderGeometry(0.052, 0.052, 0.085, 14), steel, 0, 0.025, -0.09, Z90);
+      for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; add(new THREE.CircleGeometry(0.011, 10), boreMat, Math.cos(a) * 0.032, 0.025 + Math.sin(a) * 0.032, -0.134, 0, Math.PI); }
+      add(rbox(0.02, 0.035, 0.03), dark, 0, 0.075, 0.03, -0.5);
+      trigger(-0.03, -0.03);
+      add(rbox(0.062, 0.17, 0.085), wood, 0, -0.1, 0.045, -0.35);
+      add(rbox(0.066, 0.02, 0.09), brass, 0, -0.18, 0.085, -0.35);
+      return { top: 0.077, dz: 0.03, muzzle: -0.47 };
+    },
+    carbine(K) { // a lever-less hunting carbine: rail on top, wooden handguard with bands, long barrel, box magazine, wood stock
+      const { add, box, tube, bore, trigger, body, barrel, dark, steel, grip, wood } = K;
+      add(rbox(0.08, 0.085, 0.3), body, 0, 0.02, -0.1);
+      add(rbox(0.04, 0.012, 0.28), dark, 0, 0.068, -0.12);
+      for (let k = 0; k < 7; k++) add(box(0.044, 0.008, 0.012), dark, 0, 0.078, -0.24 + k * 0.04);
+      add(rbox(0.07, 0.07, 0.22), wood, 0, 0.01, -0.36);
+      for (let k = 0; k < 3; k++) add(rbox(0.074, 0.074, 0.008), dark, 0, 0.01, -0.28 - k * 0.07);
+      tube(0.016, 0.22, 0, 0.025, -0.56, barrel);
+      tube(0.022, 0.035, 0, 0.025, -0.66, steel);
+      bore(0.01, 0, 0.025, -0.678);
+      add(rbox(0.04, 0.16, 0.06), dark, 0, -0.1, -0.12, 0.1);
+      trigger(-0.025, 0);
+      add(rbox(0.06, 0.15, 0.07), grip, 0, -0.1, 0.06, -0.3);
+      add(rbox(0.06, 0.1, 0.26), wood, 0, -0.02, 0.2, -0.1);
+      return { top: 0.074, dz: -0.02, muzzle: -0.68 };
+    },
+    flak(K) { // three short barrels in a triangle, clamped, over a big rust-red drum magazine
+      const { add, tube, bore, trigger, body, barrel, dark, steel, grip, Z90 } = K;
+      add(rbox(0.13, 0.13, 0.28), body, 0, 0.01, -0.08);
+      for (const [bx, by] of [[-0.03, 0.035], [0.03, 0.035], [0, -0.018]]) { tube(0.026, 0.32, bx, by, -0.36, barrel); bore(0.018, bx, by, -0.521); }
+      for (const cz of [-0.3, -0.46]) add(rbox(0.11, 0.1, 0.03), dark, 0, 0.012, cz);
+      add(new THREE.CylinderGeometry(0.085, 0.085, 0.07, 22), mat(0x6a2a20, 'metal'), 0, -0.11, -0.12, 0, 0, Z90);
+      add(new THREE.CylinderGeometry(0.03, 0.03, 0.076, 10), steel, 0, -0.11, -0.12, 0, 0, Z90);
+      trigger(-0.06, 0.04);
+      add(rbox(0.075, 0.15, 0.08), grip, 0, -0.12, 0.08, -0.3);
+      add(rbox(0.085, 0.11, 0.25), dark, 0, -0.04, 0.22, -0.12);
+      return { top: 0.075, dz: 0, muzzle: -0.53 };
+    },
+    rail(K) { // twin rails held by glowing coils, a spine, capacitor packs at the sides, and a skeleton stock
+      const { add, box, trigger, body, barrel, dark, grip, glow } = K;
+      add(rbox(0.12, 0.12, 0.3), body, 0, 0.02, -0.06);
+      for (const bx of [-0.03, 0.03]) add(rbox(0.018, 0.06, 0.55), barrel, bx, 0.02, -0.46);
+      for (let k = 0; k < 5; k++) add(new THREE.TorusGeometry(0.05, 0.007, 8, 24), glow, 0, 0.02, -0.28 - k * 0.09);
+      add(rbox(0.05, 0.02, 0.5), dark, 0, 0.065, -0.45);
+      for (const sx of [-1, 1]) { add(rbox(0.04, 0.07, 0.16), mat(0x2a4a5a, 'metal'), sx * 0.085, 0, -0.08); add(box(0.004, 0.05, 0.12), glow, sx * 0.106, 0, -0.08); }
+      trigger(-0.05, 0);
+      add(rbox(0.07, 0.15, 0.08), grip, 0, -0.12, 0.05, -0.25);
+      add(rbox(0.02, 0.1, 0.24), dark, 0, -0.01, 0.2, -0.08);
+      add(rbox(0.07, 0.12, 0.03), dark, 0, -0.03, 0.31, -0.08);
+      return { top: 0.08, dz: 0.05, muzzle: -0.74 };
+    },
+    grenade(K) { // a revolving drum launcher: a short fat barrel, a six-shot drum with grooves, front grip and a wire stock
+      const { add, tube, bore, trigger, body, barrel, dark, grip, Z90 } = K;
+      tube(0.048, 0.28, 0, 0.03, -0.38, barrel);
+      bore(0.04, 0, 0.03, -0.521);
+      add(rbox(0.11, 0.05, 0.36), body, 0, 0.075, -0.2);
+      add(new THREE.CylinderGeometry(0.095, 0.095, 0.15, 18), body, 0, -0.01, -0.12, Z90);
+      for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; add(new THREE.CylinderGeometry(0.022, 0.022, 0.152, 10), dark, Math.cos(a) * 0.082, -0.01 + Math.sin(a) * 0.082, -0.12, Z90); }
+      add(new THREE.CircleGeometry(0.096, 28), dark, 0, -0.01, -0.044);
+      add(new THREE.CylinderGeometry(0.025, 0.025, 0.02, 12), K.steel, 0, -0.01, -0.038, Z90);
+      trigger(-0.11, 0.03);
+      add(rbox(0.07, 0.15, 0.08), grip, 0, -0.17, 0.07, -0.25);
+      add(rbox(0.06, 0.12, 0.06), grip, 0, -0.07, -0.42, 0.1);
+      for (const sx of [-1, 1]) add(rbox(0.012, 0.012, 0.26), dark, sx * 0.04, -0.03, 0.2);
+      add(rbox(0.1, 0.1, 0.02), dark, 0, -0.04, 0.33);
+      return { top: 0.1, dz: 0.05, muzzle: -0.53 };
+    },
+    flame(K) { // a flamethrower: finned nozzle pipe with a flared tip and a pilot light, a red fuel tank with brass bands
+      const { add, tube, bore, trigger, body, barrel, dark, steel, grip, brass, glow, Z90 } = K;
+      add(rbox(0.1, 0.1, 0.26), body, 0, 0.02, -0.08);
+      tube(0.03, 0.34, 0, 0.03, -0.38, barrel);
+      for (let k = 0; k < 6; k++) add(rbox(0.08, 0.075, 0.008), dark, 0, 0.03, -0.26 - k * 0.04);
+      add(new THREE.CylinderGeometry(0.03, 0.042, 0.06, 16), steel, 0, 0.03, -0.58, Z90);
+      bore(0.028, 0, 0.03, -0.611);
+      add(new THREE.SphereGeometry(0.011, 8, 6), glow, 0, -0.012, -0.6);
+      add(new THREE.CylinderGeometry(0.055, 0.055, 0.3, 18), mat(0x8a2a1a, 'metal'), 0, -0.1, -0.2, Z90);
+      for (const z of [-0.29, -0.11]) tube(0.058, 0.02, 0, -0.1, z, brass);
+      add(rbox(0.02, 0.06, 0.02), dark, 0, -0.04, -0.05);
+      trigger(-0.03, 0.04);
+      add(rbox(0.07, 0.15, 0.08), grip, 0, -0.1, 0.08, -0.3);
+      add(rbox(0.06, 0.1, 0.06), grip, 0, -0.02, -0.46, 0.15);
+      return { top: 0.07, dz: 0.02, muzzle: -0.62 };
+    },
+    // Storm Arsenal: white ceramic and dark blue steel, crackling with electric blue.
+    arc(K) { // a compact pistol with twin electrodes at the front, a glowing coil and stripes, and a battery in the grip
+      const { add, box, trigger, body, barrel, grip, glow } = K;
+      add(rbox(0.09, 0.075, 0.26), body, 0, 0.03, -0.11);
+      add(rbox(0.07, 0.02, 0.2), barrel, 0, 0.075, -0.12);
+      for (const sx of [-1, 1]) { add(rbox(0.012, 0.012, 0.12), barrel, sx * 0.03, 0.03, -0.3); add(new THREE.SphereGeometry(0.012, 10, 8), glow, sx * 0.03, 0.03, -0.36); }
+      add(new THREE.TorusGeometry(0.03, 0.006, 8, 20), glow, 0, 0.03, -0.25);
+      for (const sx of [-1, 1]) add(box(0.004, 0.012, 0.16), glow, sx * 0.046, 0.03, -0.12);
+      trigger(-0.01, -0.05);
+      add(rbox(0.075, 0.17, 0.08), grip, 0, -0.1, 0.01, -0.22);
+      add(rbox(0.05, 0.06, 0.03), glow, 0, -0.16, 0.05, -0.22);
+      return { top: 0.085, dz: 0.03, muzzle: -0.37 };
+    },
+    needler(K) { // a sleek gun with a fan of glowing crystal needles on top and a clear cell of them for a magazine
+      const { add, tube, bore, trigger, body, barrel, grip, glow, Z90 } = K;
+      add(rbox(0.09, 0.09, 0.34), body, 0, 0.02, -0.12);
+      tube(0.018, 0.16, 0, 0.02, -0.36, barrel);
+      bore(0.01, 0, 0.02, -0.441);
+      add(rbox(0.1, 0.02, 0.12), barrel, 0, 0.07, -0.2);
+      for (let k = 0; k < 5; k++) add(new THREE.ConeGeometry(0.008, 0.13, 5), glow, (k - 2) * 0.018, 0.088, -0.2 - Math.abs(k - 2) * 0.012, -Z90);
+      add(rbox(0.035, 0.12, 0.05), new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.55 }), 0, -0.07, -0.13);
+      trigger(-0.03, -0.03);
+      add(rbox(0.07, 0.16, 0.08), grip, 0, -0.11, 0.05, -0.28);
+      return { top: 0.065, dz: 0.04, muzzle: -0.45 };
+    },
+    scatter(K) { // a wide flat emitter head with seven lenses in a row, cooling fins, and a slide-grip
+      const { add, trigger, body, barrel, dark, grip, glow } = K;
+      add(rbox(0.13, 0.1, 0.3), body, 0, 0.02, -0.08);
+      add(rbox(0.22, 0.05, 0.16), barrel, 0, 0.03, -0.32);
+      for (let k = 0; k < 7; k++) add(new THREE.CircleGeometry(0.011, 12), glow, (k - 3) * 0.028, 0.03, -0.401, 0, Math.PI);
+      for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) add(rbox(0.006, 0.07, 0.03), dark, sx * 0.113, 0.03, -0.27 - k * 0.04);
+      trigger(-0.05, 0.02);
+      add(rbox(0.07, 0.15, 0.08), grip, 0, -0.11, 0.06, -0.3);
+      add(rbox(0.07, 0.06, 0.12), grip, 0, -0.04, -0.28);
+      add(rbox(0.08, 0.1, 0.22), body, 0, -0.03, 0.2, -0.1);
+      return { top: 0.07, dz: 0, muzzle: -0.41 };
+    },
+    lance(K) { // a long tapering spear of an emitter ringed with light, power cells along the sides, and a stock
+      const { add, cyl, box, trigger, body, barrel, dark, grip, glow, Z90 } = K;
+      add(rbox(0.11, 0.11, 0.3), body, 0, 0.02, -0.05);
+      add(cyl(0.012, 0.5, 0.035), barrel, 0, 0.02, -0.45, Z90);
+      for (let k = 0; k < 5; k++) add(new THREE.TorusGeometry(0.046 - k * 0.006, 0.005, 8, 24), glow, 0, 0.02, -0.26 - k * 0.09);
+      add(new THREE.ConeGeometry(0.014, 0.06, 10), glow, 0, 0.02, -0.73, -Z90);
+      for (const sx of [-1, 1]) { add(rbox(0.03, 0.05, 0.18), barrel, sx * 0.07, -0.01, -0.06); add(box(0.004, 0.03, 0.14), glow, sx * 0.086, -0.01, -0.06); }
+      trigger(-0.05, 0);
+      add(rbox(0.07, 0.15, 0.08), grip, 0, -0.12, 0.06, -0.25);
+      add(rbox(0.07, 0.1, 0.24), body, 0, -0.01, 0.21, -0.08);
+      add(rbox(0.074, 0.11, 0.02), dark, 0, -0.03, 0.33, -0.08);
+      return { top: 0.075, dz: 0.06, muzzle: -0.74 };
+    },
+    mortar(K) { // a short wide tube with banded ends, a rack of cluster shells down the side, and two grips
+      const { add, tube, bore, trigger, body, barrel, dark, grip, glow } = K;
+      tube(0.07, 0.42, 0, 0.04, -0.25, body);
+      bore(0.062, 0, 0.04, -0.461);
+      for (const z of [-0.44, -0.06]) tube(0.078, 0.04, 0, 0.04, z, barrel);
+      tube(0.0715, 0.012, 0, 0.04, -0.25, glow);
+      add(new THREE.CircleGeometry(0.079, 28), dark, 0, 0.04, -0.038); // the breech plate you look down on
+      add(rbox(0.03, 0.03, 0.26), dark, -0.1, -0.035, -0.19);
+      for (let k = 0; k < 4; k++) add(new THREE.SphereGeometry(0.024, 12, 10), mat(0x9ab8d0, 'metal'), -0.1, -0.005, -0.1 - k * 0.06);
+      trigger(-0.06, 0);
+      add(rbox(0.07, 0.15, 0.08), grip, 0, -0.1, 0, -0.2);
+      add(rbox(0.06, 0.11, 0.06), grip, 0, -0.07, -0.32, 0.1);
+      return { top: 0.11, dz: 0.03, muzzle: -0.47 };
+    },
+    storm(K, g) { // a tesla coil: copper windings round the barrel and a ball of lightning held in three prongs
+      const { add, tube, trigger, body, barrel, dark, grip, glow } = K;
+      add(rbox(0.12, 0.11, 0.3), body, 0, 0, -0.06);
+      for (let k = 0; k < 8; k++) add(new THREE.TorusGeometry(0.038, 0.007, 8, 20), mat(0xb87333, 'metal'), 0, 0, -0.24 - k * 0.025);
+      tube(0.028, 0.22, 0, 0, -0.32, barrel);
+      add(new THREE.SphereGeometry(0.05, 20, 14), glow, 0, 0, -0.48);
+      g.userData.pulse = add(new THREE.SphereGeometry(0.075, 20, 14),
+        new THREE.MeshBasicMaterial({ color: 0x6fd8ff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false }), 0, 0, -0.48);
+      for (let k = 0; k < 3; k++) { const a = k * Math.PI * 2 / 3 + Math.PI / 2; add(rbox(0.01, 0.01, 0.12), dark, Math.cos(a) * 0.06, Math.sin(a) * 0.06, -0.46, -Math.sin(a) * 0.3, Math.cos(a) * 0.3, 0); }
+      trigger(-0.06, 0);
+      add(rbox(0.08, 0.17, 0.085), grip, 0, -0.13, 0.02, -0.22);
+      return { top: 0.055, dz: 0.04, muzzle: -0.5 };
+    },
+    // Void Arsenal: black and deep violet, lit from within.
+    seeker(K) { // a pistol with a single glowing eye for a muzzle, ringed, and swept fins
+      const { add, trigger, body, barrel, grip, glow } = K;
+      add(rbox(0.085, 0.08, 0.27), body, 0, 0.03, -0.11);
+      add(new THREE.SphereGeometry(0.028, 16, 12), glow, 0, 0.03, -0.27);
+      add(new THREE.TorusGeometry(0.034, 0.007, 8, 20), barrel, 0, 0.03, -0.27);
+      for (const sx of [-1, 1]) add(rbox(0.005, 0.06, 0.12), barrel, sx * 0.05, 0.05, -0.18, 0, 0, sx * 0.5);
+      add(rbox(0.06, 0.012, 0.2), glow, 0, 0.072, -0.1);
+      trigger(-0.01, -0.05);
+      add(rbox(0.075, 0.17, 0.08), grip, 0, -0.1, 0.01, -0.22);
+      return { top: 0.07, dz: 0.03, muzzle: -0.3 };
+    },
+    shredder(K) { // a flat disc launcher: a saw disc ready on top, a slot of a muzzle, a stack of discs underneath
+      const { add, trigger, body, barrel, dark, steel, grip, glow } = K;
+      add(rbox(0.1, 0.09, 0.34), body, 0, 0.02, -0.12);
+      add(rbox(0.12, 0.03, 0.2), barrel, 0, 0.03, -0.38);
+      add(new THREE.CylinderGeometry(0.055, 0.055, 0.008, 18), steel, 0, 0.074, -0.26);
+      add(new THREE.CylinderGeometry(0.02, 0.02, 0.01, 10), glow, 0, 0.077, -0.26);
+      for (let k = 0; k < 4; k++) add(new THREE.CylinderGeometry(0.045, 0.045, 0.008, 16), dark, 0, -0.04 - k * 0.012, -0.16);
+      trigger(-0.03, -0.02);
+      add(rbox(0.07, 0.16, 0.08), grip, 0, -0.11, 0.06, -0.28);
+      return { top: 0.065, dz: 0.03, muzzle: -0.48 };
+    },
+    vscatter(K) { // three claws round a sphere of darkness in a violet ring
+      const { add, trigger, body, barrel, grip, glow } = K;
+      add(rbox(0.12, 0.11, 0.28), body, 0, 0.01, -0.06);
+      add(new THREE.SphereGeometry(0.05, 16, 12), new THREE.MeshBasicMaterial({ color: 0x050008 }), 0, 0.02, -0.3);
+      add(new THREE.TorusGeometry(0.058, 0.008, 8, 24), glow, 0, 0.02, -0.3);
+      for (let k = 0; k < 3; k++) { const a = k * Math.PI * 2 / 3 + Math.PI / 2; add(rbox(0.016, 0.016, 0.22), barrel, Math.cos(a) * 0.07, 0.02 + Math.sin(a) * 0.07, -0.3, -Math.sin(a) * 0.25, Math.cos(a) * 0.25, 0); }
+      trigger(-0.05, 0.02);
+      add(rbox(0.075, 0.15, 0.08), grip, 0, -0.12, 0.06, -0.3);
+      add(rbox(0.085, 0.1, 0.24), body, 0, -0.04, 0.2, -0.12);
+      return { top: 0.065, dz: 0, muzzle: -0.42 };
+    },
+    singularity(K) { // a long rifle that holds a tiny black hole in a burning ring at its muzzle
+      const { add, tube, trigger, body, barrel, dark, grip, glow } = K;
+      add(rbox(0.11, 0.1, 0.32), body, 0, 0.02, -0.06);
+      tube(0.022, 0.42, 0, 0.02, -0.42, barrel);
+      for (let k = 0; k < 3; k++) tube(0.03, 0.02, 0, 0.02, -0.32 - k * 0.1, glow);
+      add(new THREE.TorusGeometry(0.06, 0.01, 10, 28), glow, 0, 0.02, -0.68);
+      add(new THREE.SphereGeometry(0.035, 16, 12), new THREE.MeshBasicMaterial({ color: 0x000000 }), 0, 0.02, -0.68);
+      trigger(-0.05, 0);
+      add(rbox(0.07, 0.15, 0.08), grip, 0, -0.12, 0.06, -0.25);
+      add(rbox(0.07, 0.1, 0.26), body, 0, -0.01, 0.22, -0.08);
+      add(rbox(0.074, 0.11, 0.02), dark, 0, -0.03, 0.35, -0.08);
+      return { top: 0.07, dz: 0.05, muzzle: -0.7 };
+    },
+    nova(K) { // a fat launcher tube with a crown of spikes round the muzzle and a glowing core showing through slots
+      const { add, tube, bore, trigger, body, barrel, grip, glow, Z90 } = K;
+      tube(0.07, 0.5, 0, 0.04, -0.22, body);
+      bore(0.06, 0, 0.04, -0.471);
+      for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; add(new THREE.ConeGeometry(0.014, 0.07, 6), barrel, Math.cos(a) * 0.075, 0.04 + Math.sin(a) * 0.075, -0.48, -Z90); }
+      for (let k = 0; k < 4; k++) add(rbox(0.145, 0.02, 0.03), glow, 0, 0.04, -0.12 - k * 0.07);
+      tube(0.075, 0.03, 0, 0.04, 0.04, barrel);
+      add(new THREE.CircleGeometry(0.076, 28), K.dark, 0, 0.04, 0.056);
+      add(new THREE.CircleGeometry(0.03, 20), glow, 0, 0.04, 0.057);
+      trigger(-0.06, -0.02);
+      add(rbox(0.075, 0.15, 0.08), grip, 0, -0.1, -0.02, -0.2);
+      add(rbox(0.06, 0.11, 0.06), grip, 0, -0.08, -0.3, 0.1);
+      return { top: 0.11, dz: 0.05, muzzle: -0.5 };
+    },
+    annihilator(K, g) { // three glowing barrels round a pulsing core, held in rings, on a heavy frame
+      const { add, tube, trigger, body, barrel, grip, glow } = K;
+      add(rbox(0.15, 0.13, 0.3), body, 0, 0, -0.06);
+      for (let k = 0; k < 3; k++) { const a = k * Math.PI * 2 / 3 + Math.PI / 2; tube(0.022, 0.36, Math.cos(a) * 0.04, Math.sin(a) * 0.04, -0.38, barrel); }
+      for (const z of [-0.3, -0.5]) add(new THREE.TorusGeometry(0.07, 0.008, 8, 24), glow, 0, 0, z);
+      add(new THREE.SphereGeometry(0.025, 14, 10), glow, 0, 0, -0.42);
+      g.userData.pulse = add(new THREE.SphereGeometry(0.05, 14, 10),
+        new THREE.MeshBasicMaterial({ color: 0xb070ff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }), 0, 0, -0.42);
+      trigger(-0.07, 0);
+      add(rbox(0.08, 0.17, 0.085), grip, 0, -0.14, 0.03, -0.22);
+      add(rbox(0.06, 0.11, 0.06), grip, 0, -0.1, -0.24, 0.1);
+      return { top: 0.065, dz: 0.03, muzzle: -0.58 };
+    }
+  };
+  // Any weapon's model: the standard guns are built by buildGun; the loadouts' by WEAPON_MODELS, with their sight.
+  function buildWeapon(w) {
+    if (!w.tier) return buildGun(w.slot, w);
+    const g = new THREE.Group(), look = Object.assign({}, GEAR[w.tier].look), K = gunKit(g, look, w.slot);
+    const m = WEAPON_MODELS[w.model](K, g);
+    g.userData.scope = fitSight(K, w.sight, m.top - SIGHT_BASE[w.sight], m.dz || 0);
+    g.userData.muzzleZ = m.muzzle;
     return g;
   }
 
   const gunModel = new THREE.Group();
-  // A bought gun is the same build in its gear tier's colours (body, barrel and glowing parts).
-  function gunLook(i) {
-    const t = gunTier(i);
-    return t ? Object.assign({}, GUN_TIERS[i], { body: GEAR[t].body, barrel: GEAR[t].barrel, glow: GEAR[t].glow }) : GUN_TIERS[i];
-  }
   const gunShapes = GUN_TIERS.map((tier, i) => {
-    const g = buildGun(i, gunLook(i));
+    const g = buildWeapon(weaponIn(i));
     g.visible = i === 0;
     gunModel.add(g);
     return g;
   });
   function armGun(i) { // after buying an upgrade: swap in the new gun (geometry is small, so the old is just let go)
-    const old = gunShapes[i], g = buildGun(i, gunLook(i));
+    const old = gunShapes[i], g = buildWeapon(weaponIn(i));
     g.visible = old.visible;
     gunModel.remove(old);
     gunModel.add(g);
@@ -3730,7 +4065,7 @@
 
   // ---- the plaza's props: built the first time you come, then shown only there ----
   // Gates stand in the north wall, one per level, evenly spaced; the stalls fill the west and east walls' middles.
-  let plazaGroup = null;
+  let plazaGroup = null, plazaGoods = null, goodsTier = -1;
   const plazaGates = [], plazaStands = [];
   const gateX = (i) => 1 + (i + 0.5) * (13 / LEVELS.length);
   function labelTexture(lines, w, h) { // a canvas sign: [text, css font, colour] per line
@@ -3829,14 +4164,9 @@
     for (const dz of [-0.19, 0.19]) add(rbox(0.12, 0.07, 0.14), plate, 2.4, 1.1, 5.7 + dz, Math.PI / 2);
     add(new THREE.SphereGeometry(0.12, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), plate, 2.45, 0.53, 7.3);
     plazaStands.push(plate);
-    // The gunsmith's goods: three of the guns, laid on the counter.
-    for (const [i, z, turn] of [[2, 5.6, 0.3], [4, 6.6, -0.2], [5, 7.5, 0.4]]) {
-      const g = buildGun(i, GUN_TIERS[i]);
-      g.position.set(12.45, 0.56, z);
-      g.rotation.set(0, Math.PI / 2 + turn, Math.PI / 2);
-      g.scale.setScalar(1.1);
-      P.add(g);
-    }
+    // The gunsmith's goods (refreshPlaza lays out the loadout you're after).
+    plazaGoods = new THREE.Group();
+    P.add(plazaGoods);
     // Lanterns on the south and north walls.
     for (const [x, z] of [[4.5, 11.9], [10.5, 11.9], [1.2, 2.5], [13.8, 2.5]]) {
       add(new THREE.BoxGeometry(0.08, 0.12, 0.08), new THREE.MeshBasicMaterial({ color: 0xffc070 }), x, 0.85, z);
@@ -3868,14 +4198,26 @@
       const open = levelOpen(g.lv.id), n = progress.cleared[g.lv.id - 1], prev = LEVELS[g.lv.id - 2];
       if (g.sign.material.map) g.sign.material.map.dispose();
       g.sign.material.map = labelTexture([[g.lv.id + ' · ' + g.lv.name, '800 54px system-ui, sans-serif', open ? '#fff2dc' : '#9a8f84'],
-        [open ? (n ? 'Cleared ' + n + '×' : 'Not cleared yet') : 'Locked: clear ' + prev.name, '600 40px system-ui, sans-serif', open ? '#ffd890' : '#c88070']], 600, 150);
+        [open ? (n ? 'Cleared ' + n + '×' : 'Not cleared yet') : progress.cleared[g.lv.id - 2] > 0 ? 'Needs ' + GEAR[g.lv.id - 1].name + ' & armour (' + tierBought(g.lv.id - 1) + '/7)' : 'Locked: clear ' + prev.name,
+          '600 40px system-ui, sans-serif', open ? '#ffd890' : '#c88070']], 640, 150);
       g.sign.material.needsUpdate = true;
       g.bars.visible = !open;
       g.portal.material.uniforms.uOpen.value = open ? 1 : 0;
       g.glow.visible = open;
     }
-    const next = GEAR[Math.min(GEAR.length - 1, progress.armour + 1)];
-    for (const m of plazaStands) m.color.set(next.body || 0x8a8f98);
+    const goal = goalTier();
+    for (const m of plazaStands) m.color.set(GEAR[goal].look.body); // the armour on show is the next you need
+    if (goodsTier !== goal) { // three weapons of the loadout you're after, laid on the gunsmith's counter
+      goodsTier = goal;
+      plazaGoods.clear();
+      for (const [i, z, turn] of [[2, 5.6, 0.3], [3, 6.6, -0.2], [5, 7.5, 0.4]]) {
+        const g = buildWeapon(LOADOUTS[goal][i]);
+        g.position.set(12.45, 0.56, z);
+        g.rotation.set(0, Math.PI / 2 + turn, Math.PI / 2);
+        g.scale.setScalar(1.1);
+        plazaGoods.add(g);
+      }
+    }
   }
   function animatePlaza(t) {
     if (!plazaGroup || !plazaGroup.visible) return;
@@ -4320,6 +4662,8 @@
     clearGlobs();
     for (const b of blasts) { scene.remove(b.mesh); b.mesh.material.dispose(); }
     blasts = [];
+    for (const a of arcs) { scene.remove(a.line); a.line.geometry.dispose(); a.line.material.dispose(); }
+    arcs = [];
     for (const d of decals.concat(summons)) { scene.remove(d.mesh); d.mesh.material.dispose(); }
     decals = [];
     summons = [];
@@ -4333,14 +4677,22 @@
 
   // ---- projectiles ----
   // Each gun fires its own kind of projectile.
-  const BULLET_STYLE = [
-    { geo: new THREE.SphereGeometry(0.05, 8, 6) },
-    { geo: new THREE.BoxGeometry(0.03, 0.03, 0.28) },
-    { geo: new THREE.SphereGeometry(0.035, 6, 5) },
-    { geo: new THREE.SphereGeometry(0.12, 12, 10) },
-    { geo: new THREE.BoxGeometry(0.1, 0.1, 0.3) },
-    { geo: new THREE.SphereGeometry(0.09, 12, 10) }
-  ];
+  // Projectile shapes. grow: it swells as it flies (flame); spin: it tumbles (discs).
+  const BULLET_STYLE = {
+    slug: { geo: new THREE.SphereGeometry(0.05, 8, 6) },
+    tracer: { geo: new THREE.BoxGeometry(0.03, 0.03, 0.28) },
+    pellet: { geo: new THREE.SphereGeometry(0.035, 6, 5) },
+    orb: { geo: new THREE.SphereGeometry(0.12, 12, 10) },
+    rocket: { geo: new THREE.BoxGeometry(0.1, 0.1, 0.3) },
+    plasma: { geo: new THREE.SphereGeometry(0.09, 12, 10) },
+    beam: { geo: new THREE.BoxGeometry(0.022, 0.022, 0.7) },
+    needle: { geo: new THREE.ConeGeometry(0.012, 0.2, 5).rotateX(-Math.PI / 2) },
+    spark: { geo: new THREE.OctahedronGeometry(0.06) },
+    grenade: { geo: new THREE.SphereGeometry(0.06, 10, 8) },
+    flame: { geo: new THREE.IcosahedronGeometry(0.06, 1), grow: 5 },
+    disc: { geo: new THREE.CylinderGeometry(0.07, 0.07, 0.012, 12), spin: 30 },
+    void: { geo: new THREE.SphereGeometry(0.08, 14, 10), rim: true }
+  };
 
   // One projectile from `tier`'s gun, fired by `owner` from (x0, y0) along angle `a`. `dmg` already includes perks,
   // and a lucky (Lucky Strike) shot is drawn bigger. `fx` carries the shooter's Piercing Rounds, Ricochet and
@@ -4349,19 +4701,24 @@
   // height within a few cells (hits only ever depend on x and y).
   // gear is the shooter's gear tier for that gun: bought guns fire in their tier's colour.
   const shotMats = {};
-  function makeBullet(tier, x0, y0, a, dmg, lucky, owner, fx, cosmetic, z = 0, gear = 0) {
-    const st = BULLET_STYLE[GUN_TIERS.indexOf(tier)];
+  // tier is the weapon. Its own effects (pierce, bounce, burst, chain, home) add to the shooter's perks.
+  function makeBullet(tier, x0, y0, a, dmg, lucky, owner, fx, cosmetic, z = 0) {
+    const st = BULLET_STYLE[tier.style] || BULLET_STYLE.slug;
     const dx = Math.cos(a), dy = Math.sin(a);
     const x = x0 + dx * 0.6, y = y0 + dy * 0.6;
-    const color = gear && GEAR[gear] ? GEAR[gear].shot : tier.shot;
-    if (!shotMats[color]) shotMats[color] = new THREE.MeshBasicMaterial({ color: color });
+    const color = tier.shot;
+    if (!shotMats[color]) {
+      shotMats[color] = st.grow ? new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
+        : new THREE.MeshBasicMaterial({ color: color });
+    }
     const mesh = new THREE.Mesh(st.geo, shotMats[color]);
     mesh.position.set(x, 0.42 + z, y);
     mesh.rotation.y = Math.atan2(dx, dy);
     if (lucky) mesh.scale.setScalar(1.8);
     scene.add(mesh);
-    return { x: x, y: y, z: z, dx: dx, dy: dy, speed: tier.speed, life: tier.life, dmg: dmg, splash: tier.splash, mesh: mesh,
-      owner: owner, cosmetic: !!cosmetic, pierce: fx.pierce, bounce: fx.bounce, burst: fx.burst, hits: [] };
+    return { x: x, y: y, z: z, dx: dx, dy: dy, speed: tier.speed, life: tier.life, age: 0, dmg: dmg, splash: tier.splash, mesh: mesh, style: st,
+      owner: owner, cosmetic: !!cosmetic, pierce: (fx.pierce || 0) + (tier.pierce || 0), bounce: (fx.bounce || 0) + (tier.bounce || 0),
+      burst: !!(fx.burst || tier.burst), chain: tier.chain || 0, home: tier.home || 0, hits: [] };
   }
 
   // Damage a demon. The kill, Bloodthirst's healing and Scavenger's ammo go to whoever fired (you by default).
@@ -4395,7 +4752,26 @@
     blasts.push({ mesh: mesh, radius: radius, t: 0, peak: small ? 0.45 : 0.8 });
   }
 
+  // Chain lightning: a jagged bolt from one demon to the next, gone in a moment.
+  let arcs = [];
+  function arc(x0, y0, x1, y1, color) {
+    const pts = [], n = 7;
+    for (let i = 0; i <= n; i++) {
+      const k = i / n, j = i === 0 || i === n ? 0 : 0.12;
+      pts.push(new THREE.Vector3(x0 + (x1 - x0) * k + (Math.random() - 0.5) * j, 0.45 + (Math.random() - 0.5) * j, y0 + (y1 - y0) * k + (Math.random() - 0.5) * j));
+    }
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: color, transparent: true, fog: false }));
+    scene.add(line);
+    arcs.push({ line: line, t: 0 });
+  }
   function updateBlasts(dt) {
+    arcs = arcs.filter((a) => {
+      a.t += dt;
+      a.line.material.opacity = 1 - a.t / 0.2;
+      if (a.t < 0.2) return true;
+      scene.remove(a.line); a.line.geometry.dispose(); a.line.material.dispose();
+      return false;
+    });
     blasts = blasts.filter((b) => {
       b.t += dt;
       const k = Math.min(1, b.t / 0.3);
@@ -4419,6 +4795,23 @@
       return;
     }
     if (target && !b.cosmetic) damageEnemy(target, b.dmg, b.owner);
+    if (target && b.chain) { // lightning leaps on to the nearest demons in reach, one after another
+      let from = target;
+      const struck = [target];
+      for (let k = 0; k < b.chain; k++) {
+        let next = null, nd = 2.4;
+        for (const e of enemies) {
+          if (!e.alive || struck.includes(e)) continue;
+          const d = Math.hypot(e.x - from.x, e.y - from.y);
+          if (d < nd && clearLine(from.x, from.y, e.x, e.y)) { nd = d; next = e; }
+        }
+        if (!next) break;
+        arc(from.x, from.y, next.x, next.y, b.mesh.material.color);
+        struck.push(next);
+        if (!b.cosmetic) damageEnemy(next, b.dmg * 0.6, b.owner);
+        from = next;
+      }
+    }
     if (b.burst) {
       blast(b.x, b.y, 0.7, true);
       if (b.cosmetic) return;
@@ -4438,6 +4831,23 @@
   function updateBullets(dt) {
     bullets = bullets.filter((b) => {
       b.life -= dt;
+      b.age += dt;
+      if (b.home) { // seekers turn towards the nearest demon ahead of them
+        let best = null, bd = 7;
+        for (const e of enemies) {
+          if (!e.alive) continue;
+          const ex = e.x - b.x, ey = e.y - b.y, d = Math.hypot(ex, ey);
+          if (d < bd && (ex * b.dx + ey * b.dy) / (d || 1) > 0.3) { bd = d; best = e; }
+        }
+        if (best) {
+          const want = Math.atan2(best.y - b.y, best.x - b.x), now = Math.atan2(b.dy, b.dx);
+          const turn = Math.max(-b.home * dt, Math.min(b.home * dt, wrap(want - now)));
+          b.dx = Math.cos(now + turn); b.dy = Math.sin(now + turn);
+          b.mesh.rotation.y = Math.atan2(b.dx, b.dy);
+        }
+      }
+      if (b.style.grow) b.mesh.scale.setScalar(1 + b.age * b.style.grow);
+      if (b.style.spin) b.mesh.rotation.y += b.style.spin * dt;
       const steps = Math.max(1, Math.ceil(b.speed * dt / 0.1));
       const stepLen = b.speed * dt / steps;
       for (let s = 0; s < steps; s++) {
@@ -4563,7 +4973,7 @@
 
   // ---- game logic ----
   const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-  const gun = () => GUN_TIERS[Math.min(GUN_TIERS.length - 1, Math.floor(kills / mods.killsPerGun))];
+  const gun = () => weaponIn(Math.min(5, Math.floor(kills / mods.killsPerGun))); // where you are in the rotation
   const cellAt = (x, y) => {
     const row = MAP[Math.floor(y)];
     return row === undefined ? '1' : (row[Math.floor(x)] === undefined ? '1' : row[Math.floor(x)]);
@@ -4621,7 +5031,7 @@
     { id: 'scavenger', icon: '🎒', name: 'Scavenger', text: 'Demons drop ammo twice as often.', mod: (m) => { m.drop = 0.7; } },
     { id: 'bottomless', icon: '♾️', name: 'Bottomless Clip', text: '1 shot in 4 costs no ammo.', mod: (m) => { m.freeShot = 0.25; } },
     { id: 'quartermaster', icon: '🛠️', name: 'Quartermaster', text: 'A new gun every 3 kills instead of every 4.', mod: (m) => { m.killsPerGun = 3; },
-      can: () => gun() !== GUN_TIERS[GUN_TIERS.length - 1] },
+      can: () => gun().slot !== 5 },
     { id: 'skin', icon: '❤️', name: 'Thick Skin', text: '25 more maximum health, and heal 25 now.', mod: (m) => { m.maxHp += 25; }, heal: 25 },
     { id: 'regen', icon: '🩹', name: 'Regeneration', text: 'Heal 1 health every second.', mod: (m) => { m.regen = 1; } },
     { id: 'plate', icon: '🛡️', name: 'Hellforged Plate', text: 'Bites hurt 25% less.', mod: (m) => { m.armor = 0.25; } },
@@ -4966,13 +5376,13 @@
     flash -= dt;
     const hold = net.role && net.phase === 'perk';
     if (k.fire && !hold && cooldown <= 0 && mag > 0 && !won && reloadLeft <= 0 && !level.plaza) { // no shooting in the plaza
-      if (Math.random() >= mods.freeShot) mag -= 1; // Bottomless Clip makes some shots free
-      const g = gun(), tier = GUN_TIERS.indexOf(g), gear = gunTier(tier);
+      const g = gun(), tier = g.slot, gear = g.tier;
+      // Bottomless Clip makes some shots free; a flamethrower burns a round only now and then.
+      if (Math.random() >= mods.freeShot && Math.random() < g.ammo) mag -= 1;
       cooldown = g.cool * mods.cool;
       flash = 0.08;
-      // Damage with your gear and perks. Marksman doubles it through the scope; Lucky Strike now and then triples a
-      // projectile's.
-      const dmg = g.dmg * GEAR[gear].gun * mods.dmg * (mods.marksman && scopeAmt > 0.8 ? 2 : 1);
+      // Damage with perks. Marksman doubles it through the scope; Lucky Strike now and then triples a projectile's.
+      const dmg = g.dmg * mods.dmg * (mods.marksman && scopeAmt > 0.8 ? 2 : 1);
       const n = g.pellets + (mods.twin ? 1 : 0); // Twin Shot adds a projectile
       const spread = g.pellets > 1 ? g.spread : 0.04;
       const fx = { pierce: mods.pierce, bounce: mods.bounce, burst: mods.burst };
@@ -4986,7 +5396,7 @@
       for (const [a, d, lucky] of shot) bullets.push(makeBullet(g, p.x, p.y, a, d, lucky, me, fx, net.role === 'guest', jumpZ, gear));
       if (net.role) netShot(tier, shot, fx, gear);
       if (g.casing !== null) ejectCasing(g.casing);
-      sfx(SHOT_SFX[tier]);
+      sfx(g.sfx);
     } else if (k.fire && !hold && cooldown <= 0 && mag === 0 && ammo === 0 && !won) {
       cooldown = 0.3; // out of ammo: dry-fire click, not too often
       sfx('click');
@@ -5139,7 +5549,7 @@
     { name: 'Rangefinder', zoom: 2, raise: 0.24, draw: drawRangefinder },
     { name: 'Plasma sight', zoom: 2.5, raise: 0.2, draw: drawPlasmaSight }
   ];
-  const sight = () => SCOPES[GUN_TIERS.indexOf(gun())];
+  const sight = () => SCOPES[gun().sight];
   function updateScope(dt) {
     const want = (keys.scope || scopeMouse || scopeLatch) && reloadLeft <= 0 && !over, sc = sight();
     scopeAmt = want ? Math.min(1, scopeAmt + dt / sc.raise) : Math.max(0, scopeAmt - dt / 0.15);
@@ -5252,7 +5662,7 @@
     octx.fillRect(0, 0, W, H);
     octx.fillStyle = 'rgba(255, 190, 80, 0.04)';
     octx.fillRect(0, 0, W, H);
-    const rr = screenAngle(GUN_TIERS[2].spread / 2);
+    const rr = screenAngle((gun().pellets > 1 ? gun().spread : GUN_TIERS[2].spread) / 2);
     octx.fillStyle = 'rgba(0, 0, 0, 0.9)';
     octx.fillRect(cx - R, cy - 2, R - rr - 14, 4);
     octx.fillRect(cx + rr + 14, cy - 2, R - rr - 14, 4);
@@ -5343,7 +5753,7 @@
     for (let y = cy - ry - 3 + off; y < cy + ry; y += 3) octx.fillRect(cx - rx - 20, y, rx * 2 + 40, 1);
     octx.restore();
     const rng = aimRange(), green = 'rgba(120, 255, 150, 0.95)';
-    const blast = GUN_TIERS[4].splash + (mods.burst ? 0.5 : 0);
+    const blast = (gun().splash || GUN_TIERS[4].splash) + (mods.burst || gun().burst ? 0.5 : 0);
     const br = screenAngle(Math.atan(blast / Math.max(0.3, rng.dist)));
     octx.strokeStyle = 'rgba(120, 255, 150, 0.5)';
     octx.lineWidth = 1;
@@ -5439,7 +5849,7 @@
       octx.closePath();
     }
     octx.fill();
-    const ready = Math.max(0, Math.min(1, 1 - cooldown / (GUN_TIERS[5].cool * mods.cool)));
+    const ready = Math.max(0, Math.min(1, 1 - cooldown / (gun().cool * mods.cool)));
     octx.lineWidth = 3;
     octx.strokeStyle = 'rgba(130, 245, 255, 0.2)';
     octx.beginPath(); octx.arc(cx, cy, 34, Math.PI * 0.65, Math.PI * 0.35, true); octx.stroke();
@@ -5478,7 +5888,7 @@
 
     // Gun: the model follows the upgrade, sways as you walk, kicks back when fired and dips when reloading.
     // Raising the scope brings its eyepiece up to your eye; once you are looking through it, the gun is hidden.
-    const tierIndex = GUN_TIERS.indexOf(gun());
+    const tierIndex = gun().slot;
     const shape = gunShapes[tierIndex];
     const lookThrough = scopeAmt > 0.8;
     gunShapes.forEach((s, i) => { s.visible = i === tierIndex && !lookThrough; });
@@ -5507,7 +5917,7 @@
     // Overlay above the 3D view: the scope picture, red edges when bitten or badly hurt, then the crosshair.
     octx.clearRect(0, 0, W, H);
     const view = Math.min(1, Math.max(0, (scopeAmt - 0.75) / 0.2)); // fades in as the scope reaches your eye
-    if (view > 0) drawScope(view, kick, t, tierIndex);
+    if (view > 0) drawScope(view, kick, t, gun().sight);
     const low = hp < 35 && !over ? (0.22 + 0.14 * Math.sin(t * 6)) * (1 - hp / 35) : 0;
     const red = Math.min(0.85, hurt * 0.6 + low);
     if (red > 0.01) {
@@ -5565,7 +5975,7 @@
     const pb = $('plaza-btn'), away = !!net.role; // the plaza is for solo play
     if (pb.hidden !== away) pb.hidden = away;
     waveEl.textContent = level.plaza ? progress.coins : wave + '/' + WAVES;
-    gunEl.textContent = gunName(GUN_TIERS.indexOf(gun()));
+    gunEl.textContent = gun().name;
   }
 
   // Keyboard. Esc closes an open panel, and otherwise opens the menu or goes back to the game from it; while
@@ -5877,7 +6287,7 @@
   // carries that world to the others. Each player moves and aims for themselves and lists their latest shots; the
   // host fires a real copy of each, so all damage is decided in one place, and everyone else draws them for show.
   // Everything another page sends is untrusted: numbers are range-checked and names only ever set as text.
-  const NETV = 3;            // protocol version; pages on other versions ignore each other (2: levels, bigger maps; 3: gear)
+  const NETV = 4;            // protocol version; pages on other versions ignore each other (2: levels, bigger maps; 3: gear; 4: loadouts)
   const PERK_SECONDS = 25;   // time to choose a perk online before one is picked at random
   const MAX_PLAYERS = 4;
   const PLAYER_COLORS = ['#e0522f', '#4fa3ff', '#5bd16a', '#d36bff', '#ffd23f', '#3fe0d0'];
@@ -5982,14 +6392,14 @@
     if (seen === undefined) return;
     for (const sh of fresh) {
       const x = num(sh[1], 50, 3150, 150) / 100, y = num(sh[2], 50, 3150, 150) / 100;
-      const g = GUN_TIERS[int(sh[3], 0, GUN_TIERS.length - 1, 0)], flags = int(sh[4], 0, 63, 0), gear = Math.min(GEAR.length - 1, flags >> 3);
+      const flags = int(sh[4], 0, 63, 0), gear = Math.min(LOADOUTS.length - 1, flags >> 3), g = LOADOUTS[gear][int(sh[3], 0, 5, 0)];
       const fx = { pierce: flags & 1 ? 1 : 0, bounce: flags & 2 ? 1 : 0, burst: !!(flags & 4) };
       for (let i = 5; i + 1 < sh.length; i += 2) {
         const a = num(sh[i], -4000, 4000, 0) / 1000, d8 = num(sh[i + 1], -4000, 4000, 8); // bought guns hit hard
         bullets.push(makeBullet(g, x, y, a, Math.abs(d8) / 8, d8 < 0, real ? rec : null, fx, !real, rec.z, gear));
       }
       rec.flash = 0.1;
-      if (Math.hypot(x - p.x, y - p.y) < 10) sfx(SHOT_SFX[GUN_TIERS.indexOf(g)]);
+      if (Math.hypot(x - p.x, y - p.y) < 10) sfx(g.sfx);
     }
   }
 
@@ -7198,7 +7608,7 @@
       b.setAttribute('aria-pressed', String(n === shownLevel));
       b.disabled = guest || !open;
       b.classList.toggle('locked', !open);
-      b.title = open ? LEVELS[n - 1].blurb : 'Clear ' + LEVELS[n - 2].name + ' to unlock';
+      b.title = open ? LEVELS[n - 1].blurb : lockedWhy(n);
     });
     $('home-coins').textContent = progress.coins || progress.cleared.some((c) => c) ? progress.coins + ' coins' : '';
     $('home-plaza').hidden = !!net.role;
@@ -7232,66 +7642,75 @@
       $('close-shop').focus();
     } else if (shopRelock) { shopRelock = false; lockPointer(); }
   }
-  // What the next step on a ladder is, and whether you can buy it: 'owned', 'buy', 'poor' (not enough coins),
-  // 'locked' (its level not cleared yet) or 'later' (buy the one before first).
+  // The tier you're working towards: the lowest you don't own all of yet (or the last).
+  const goalTier = () => { for (let t = 1; t < GEAR.length; t++) if (!ownsTier(t)) return t; return GEAR.length - 1; };
+  // Whether an item of tier t can be bought: 'owned', 'buy' (coins permitting), 'locked' (its level not cleared yet)
+  // or 'later' (the one before it first).
   function stepState(have, t) {
     if (t <= have) return 'owned';
     if (!tierOnSale(t)) return 'locked';
     if (t > have + 1) return 'later';
-    return progress.coins >= tierPrice(t, 0) ? 'buy' : 'poor';
+    return 'buy';
   }
+  const lockText = (t) => 'Clear ' + LEVELS[t - 1].name + ' to unlock';
   function renderShop() {
-    const armour = shopTab === 'armour';
+    const armour = shopTab === 'armour', goal = goalTier(), next = LEVELS[goal];
     $('shop-title').textContent = armour ? 'Armourer' : 'Gunsmith';
     $('shop-coins').textContent = progress.coins + ' coins';
     document.querySelectorAll('[data-shop]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.shop === shopTab)));
     const list = $('shop-list');
     list.textContent = '';
-    const row = (title, text, state, price, onBuy) => {
+    const row = (title, text, state, price, onBuy, label) => {
       const r = document.createElement('div');
       r.className = 'shop-row' + (state === 'owned' ? ' owned' : state === 'locked' || state === 'later' ? ' locked' : '');
       const b = document.createElement('b'); b.textContent = title; r.appendChild(b);
       const act = document.createElement('div'); act.className = 'shop-act'; r.appendChild(act);
       const sm = document.createElement('small'); sm.textContent = text; r.appendChild(sm);
-      if (state === 'buy' || state === 'poor') {
+      if (state === 'buy') {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'buy';
-        btn.textContent = 'Buy · ' + price;
+        btn.textContent = (label || 'Buy') + ' · ' + price;
         btn.disabled = progress.coins < price;
         if (btn.disabled) btn.title = 'You need ' + (price - progress.coins) + ' more coins';
         btn.addEventListener('click', onBuy);
         act.appendChild(btn);
-      } else act.textContent = { owned: 'Owned', locked: '🔒 Locked', later: 'Next in line' }[state] || state;
+      } else act.textContent = label || { owned: 'Owned', locked: '🔒 Locked', later: 'Later' }[state] || state;
       list.appendChild(r);
+      return r;
     };
-    const lockText = (t) => 'Clear ' + LEVELS[t - 1].name + ' to unlock';
+    const need = next ? 'To open ' + next.name + ' you need ' + GEAR[goal].armour.name + ' and the whole ' + GEAR[goal].name +
+      ': ' + tierBought(goal) + ' of 7 bought.' : '';
     if (armour) {
       const cur = GEAR[progress.armour].armour;
-      $('shop-note').textContent = 'Armour cuts the damage you take from every bite, spit and drop of venom. You wear the best you own. ' +
-        (cur ? 'Wearing: ' + cur.name + '.' : 'You have none yet.');
+      $('shop-note').textContent = 'Armour cuts the damage you take from every bite, spit and drop of venom. ' +
+        (cur ? 'Wearing: ' + cur.name + '. ' : 'You have none yet. ') + need;
       for (let t = 1; t < GEAR.length; t++) {
-        const a = GEAR[t].armour, price = tierPrice(t, ARMOUR_PRICE);
-        let st = stepState(progress.armour, t);
-        if (st === 'buy' && progress.coins < price) st = 'poor';
-        const made = LEVELS[t] ? 'Made for ' + LEVELS[t].name + '. ' : '';
-        row(a.name, made + 'Takes ' + Math.round(a.cut * 100) + '% less damage.' + (st === 'locked' ? ' ' + lockText(t) + '.' : st === 'later' ? ' Buy ' + GEAR[t - 1].armour.name + ' first.' : ''),
-          st === 'owned' ? (t === progress.armour ? 'Wearing' : 'Owned') : st, price, () => buyGear('armour', 0));
+        const a = GEAR[t].armour, st = stepState(progress.armour, t);
+        const made = LEVELS[t] ? 'Made for ' + LEVELS[t].name + '. ' : 'Made for the levels to come. ';
+        row(a.name, made + 'Takes ' + Math.round(a.cut * 100) + '% less damage.' + (st === 'locked' ? ' ' + lockText(t) + '.' : ''),
+          st, tierPrice(t, ARMOUR_PRICE), () => buyGear('armour', 0), st === 'owned' && t === progress.armour ? 'Wearing' : '');
       }
     } else {
-      $('shop-note').textContent = 'Your guns still change every few kills, from the pistol up to the plasma gun. Each one you buy replaces that gun with a stronger one.';
-      GUN_TIERS.forEach((g, slot) => {
-        const have = gunTier(slot), t = have + 1;
-        if (t >= GEAR.length) { row(gunName(slot), 'Damage ×' + GEAR[have].gun + '. The best there is.', 'owned', 0, null); return; }
-        const price = tierPrice(t, GUN_PRICE[slot]);
-        let st = stepState(have, t);
-        if (st === 'buy' && progress.coins < price) st = 'poor';
-        row(GEAR[t].name + ' ' + g.name, 'Damage ×' + GEAR[t].gun + ' (yours: ' + gunName(slot) + ', ×' + GEAR[have].gun + ').' + (st === 'locked' ? ' ' + lockText(t) + '.' : ''),
-          st, price, () => buyGear('gun', slot));
+      // The loadout you're after, weapon by weapon (each takes its place in your rotation), then the ones beyond it.
+      const t = goal, lo = LOADOUTS[t], onSale = tierOnSale(t);
+      $('shop-note').textContent = 'Your weapon still changes every few kills, from the first in your rotation to the sixth. A loadout is six new weapons, one for each place. ' + need;
+      const missing = lo.filter((w) => gunTier(w.slot) < t), cost = missing.reduce((a, w) => a + tierPrice(t, GUN_PRICE[w.slot]), 0);
+      const head = row(GEAR[t].name, (LEVELS[t] ? 'Made for ' + LEVELS[t].name + '.' : 'Made for the levels to come.') + (onSale ? '' : ' ' + lockText(t) + '.'),
+        !onSale ? 'locked' : missing.length ? 'buy' : 'owned', cost, () => { for (const w of missing) buyGear('gun', w.slot, true); renderShop(); refreshPlaza(); },
+        missing.length ? 'Buy all ' + missing.length : '');
+      head.classList.add('shop-head');
+      lo.forEach((w) => {
+        const st = stepState(gunTier(w.slot), t);
+        row((w.slot + 1) + '. ' + w.name, w.text + ' Replaces your ' + LOADOUTS[t - 1][w.slot].name + '.', st, tierPrice(t, GUN_PRICE[w.slot]), () => buyGear('gun', w.slot));
       });
+      for (let u = t + 1; u < GEAR.length; u++) {
+        row(GEAR[u].name, LOADOUTS[u].map((w) => w.name).join(', ') + '. ' + (LEVELS[u] ? 'For ' + LEVELS[u].name + '.' : 'For the levels to come.'), 'locked', 0, null,
+          tierOnSale(u) ? 'Later' : '🔒 Locked');
+      }
     }
   }
-  function buyGear(kind, slot) {
+  function buyGear(kind, slot, quiet) {
     const t = (kind === 'armour' ? progress.armour : progress.guns[slot]) + 1;
     if (!tierOnSale(t)) return;
     const price = tierPrice(t, kind === 'armour' ? ARMOUR_PRICE : GUN_PRICE[slot]);
@@ -7300,6 +7719,8 @@
     if (kind === 'armour') progress.armour = t; else { progress.guns[slot] = t; armGun(slot); }
     saveProgress();
     sfx('buy');
+    if (ownsTier(t) && LEVELS[t]) showNotice(LEVELS[t].name + ' is open');
+    if (quiet) return;
     renderShop();
     refreshPlaza();
   }
@@ -7360,7 +7781,7 @@
     if (zone === 'armour' || zone === 'guns') setShopOpen(true, zone);
     else if (zone) {
       const n = +zone.slice(4);
-      if (levelOpen(n)) { homeLevel = n; startSolo(); } else showNotice('Locked: clear ' + LEVELS[n - 2].name + ' first');
+      if (levelOpen(n)) { homeLevel = n; startSolo(); } else showNotice('Locked: ' + lockedWhy(n));
     }
   }
   function startSolo() {
