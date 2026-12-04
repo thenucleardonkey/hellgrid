@@ -946,7 +946,10 @@
   // team that cleared it).
   function payClear(lv) {
     if (!lv || !lv.reward) return 0;
-    const paid = progress.cleared[lv.id - 1] < PAYOUTS ? lv.reward : 0;
+    if (!levelOpen(lv.id)) return -1; // a friend took you through a level you haven't reached: it doesn't count for you
+    // ...or while you can't afford the rest of the next level's gear (old saves could be short), so nobody is stuck.
+    const short = lv.id < LEVELS.length && !ownsTier(lv.id) && progress.coins < tierLeft(lv.id);
+    const paid = progress.cleared[lv.id - 1] < PAYOUTS || short ? lv.reward : 0;
     progress.cleared[lv.id - 1] += 1;
     progress.coins += paid;
     saveProgress();
@@ -6032,9 +6035,10 @@
   // spend it, and through a gate to the next level); online, everyone can shop, and the host takes the team on.
   function showGameOver(text) {
     const wasDone = allDone(), paid = won ? payClear(level) : 0;
-    let sub = paid ? '+' + paid + ' coins · ' + progress.coins + ' in all' : won && level.reward ? 'No more coins from this level' : '';
+    let sub = paid > 0 ? '+' + paid + ' coins · ' + coinText() + ' in all' : paid < 0 ? 'Not counted for you: you haven’t reached this level yet'
+      : won && level.reward ? 'No more coins from this level' : '';
     if (won && allDone() && !wasDone) sub += ' · Every level is yours: play any you like';
-    else if (paid && levelDone(level.id) && !allDone()) { // this clear finished it
+    else if (paid > 0 && levelDone(level.id) && !allDone()) { // this clear finished it
       sub += ' · ' + level.name + ' is done: ' + (ownsTier(level.id) ? 'go on to ' : 'buy your gear and go on to ') + LEVELS[level.id].name;
     }
     msgText.textContent = text;
@@ -6270,6 +6274,8 @@
     capture = null;
     panel.hidden = !open;
     cheatTyped = '';
+    $('cheat-entry').hidden = true; // the code box only shows after the five taps
+    $('cheat-entry').classList.remove('wrong');
     if (open) renderCheats(); else if (!cheats.money && !cheats.god && !cheats.before) cheats.unlocked = false; // hidden again
     releaseKeys();
     scopeMouse = false;
@@ -6551,7 +6557,7 @@
       const flags = int(sh[4], 0, 63, 0), gear = Math.min(LOADOUTS.length - 1, flags >> 3), g = LOADOUTS[gear][int(sh[3], 0, 5, 0)];
       const fx = { pierce: flags & 1 ? 1 : 0, bounce: flags & 2 ? 1 : 0, burst: !!(flags & 4) };
       for (let i = 5; i + 1 < sh.length; i += 2) {
-        const a = num(sh[i], -4000, 4000, 0) / 1000, d8 = num(sh[i + 1], -4000, 4000, 8); // bought guns hit hard
+        const a = num(sh[i], -4000, 4000, 0) / 1000, d8 = num(sh[i + 1], -40000, 40000, 8); // loadout guns hit hard (up to 5000)
         bullets.push(makeBullet(g, x, y, a, Math.abs(d8) / 8, d8 < 0, real ? rec : null, fx, !real, rec.z, gear));
       }
       rec.flash = 0.1;
@@ -7150,6 +7156,7 @@
   }
   function restartGame() {
     if (net.role === 'guest') return; // the host decides
+    if (!levelOpen(level.id)) return; // a level that has paid out can't be played again (Play again is hidden; R too)
     if (net.role === 'host') hostNewGame(net.phase === 'wait' ? 'wait' : 'play');
     else reset();
   }
@@ -7213,7 +7220,7 @@
       const name = document.createElement('span');
       name.textContent = (!pl.local && voice.muted.has(pl.id) ? '🔇 ' : isTalking(pl) ? '🔊 ' : '') + (pl.local ? net.nick + ' (you)' : pl.nick);
       const health = document.createElement('b');
-      health.textContent = pl.down ? 'down' : String(Math.ceil(pl.hp));
+      health.textContent = pl.down ? 'down' : (pl.local ? cheats.god : pl.god) ? '∞' : String(Math.ceil(pl.hp)); // ∞: infinite health (a cheat)
       if (pl.down) row.className = 'down';
       row.append(dot, name, health);
       teamEl.appendChild(row);
@@ -8045,11 +8052,11 @@
       const missing = lo.filter((w) => gunTier(w.slot) < t), cost = missing.reduce((a, w) => a + tierPrice(t, GUN_PRICE[w.slot]), 0);
       const head = row(GEAR[t].name, (LEVELS[t] ? 'Made for ' + LEVELS[t].name + '.' : 'Made for the levels to come.') + (onSale ? '' : ' ' + lockText(t) + '.'),
         !onSale ? 'locked' : missing.length ? 'buy' : 'owned', cost, () => { for (const w of missing) buyGear('gun', w.slot, true); renderShop(); refreshPlaza(); },
-        missing.length ? 'Buy all ' + missing.length : '');
+        onSale && missing.length ? 'Buy all ' + missing.length : '');
       head.classList.add('shop-head');
       lo.forEach((w) => {
         const st = stepState(gunTier(w.slot), t);
-        row((w.slot + 1) + '. ' + w.name, w.text + ' Replaces your ' + LOADOUTS[t - 1][w.slot].name + '.', st, tierPrice(t, GUN_PRICE[w.slot]), () => buyGear('gun', w.slot));
+        row((w.slot + 1) + '. ' + w.name, w.text + (st === 'owned' ? '' : ' Replaces your ' + weaponIn(w.slot).name + '.'), st, tierPrice(t, GUN_PRICE[w.slot]), () => buyGear('gun', w.slot));
       });
       for (let u = t + 1; u <= lastTier(); u++) {
         row(GEAR[u].name, LOADOUTS[u].map((w) => w.name).join(', ') + '. ' + (LEVELS[u] ? 'For ' + LEVELS[u].name + '.' : 'For the levels to come.'), 'locked', 0, null,
@@ -8160,6 +8167,8 @@
     setCoopOpen(true);
   }
   function restartForAll() {
+    openHomeLevel(); // only on a level that's open to you (one that has paid out isn't, until you've beaten them all)
+    if (!levelOpen(homeLevel)) { homeNote = 'No level is open to you: buy the gear for the next one in the plaza first.'; renderHome(); return; }
     diff = DIFFICULTY[homeDiff];
     const moved = level.id !== homeLevel;
     setLevel(LEVELS[homeLevel - 1]);
