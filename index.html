@@ -508,7 +508,7 @@
       <h3>Games open now</h3>
       <div class="coop-list" id="coop-games"></div>
       <div class="panel-foot">
-        <span class="keyhint" id="coop-lobby-hint">Up to 4 players. Everyone you share Hellgrid with can join.</span>
+        <span class="keyhint" id="coop-lobby-hint">Up to 6 players. Everyone you share Hellgrid with can join.</span>
         <button type="button" id="coop-host">Host a game</button>
       </div>
     </div>
@@ -536,7 +536,7 @@
       <h3 id="home-mode-h">Mode</h3>
       <div class="home-modes">
         <button type="button" class="mode-tile" data-mode="solo" aria-pressed="true"><span class="mode-icon" aria-hidden="true">🎯</span><b>Solo</b><small>Just you against the horde</small></button>
-        <button type="button" class="mode-tile" data-mode="coop" aria-pressed="false"><span class="mode-icon" aria-hidden="true">👥</span><b>Co-op</b><small>Up to 4 players online</small></button>
+        <button type="button" class="mode-tile" data-mode="coop" aria-pressed="false"><span class="mode-icon" aria-hidden="true">👥</span><b>Co-op</b><small>Up to 6 players online</small></button>
       </div>
     </section>
     <section class="home-card" aria-labelledby="home-level-h">
@@ -6315,7 +6315,7 @@
   // Everything another page sends is untrusted: numbers are range-checked and names only ever set as text.
   const NETV = 4;            // protocol version; pages on other versions ignore each other (2: levels, bigger maps; 3: gear; 4: loadouts)
   const PERK_SECONDS = 25;   // time to choose a perk online before one is picked at random
-  const MAX_PLAYERS = 4;
+  const MAX_PLAYERS = 6; // one colour each (PLAYER_COLORS)
   const PLAYER_COLORS = ['#e0522f', '#4fa3ff', '#5bd16a', '#d36bff', '#ffd23f', '#3fe0d0'];
   const net = {
     lobby: null, game: null, role: null, name: '', phase: 'solo', ep: 0, myPeer: null, nick: '',
@@ -6982,8 +6982,8 @@
     $('coop-ingame').hidden = !net.role;
     $('coop-host').disabled = !net.lobby;
     $('coop-lobby-hint').textContent = net.web
-      ? 'Up to 4 players. Anyone playing on this website can see and join an open game.'
-      : 'Up to 4 players. Everyone you share Hellgrid with can join.';
+      ? 'Up to ' + MAX_PLAYERS + ' players. Anyone playing on this website can see and join an open game.'
+      : 'Up to ' + MAX_PLAYERS + ' players. Everyone you share Hellgrid with can join.';
     if (!net.role) {
       const list = $('coop-games');
       list.textContent = '';
