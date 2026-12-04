@@ -499,7 +499,7 @@
       <h3 id="cheats-h">Cheats</h3>
       <label class="row"><span>Infinite money</span><input type="checkbox" id="cheat-money"></label>
       <label class="row"><span>Infinite health</span><input type="checkbox" id="cheat-god"></label>
-      <div class="row"><span>Complete the game<small>Every level cleared, all the gear owned</small></span><button type="button" id="cheat-complete">Complete</button></div>
+      <div class="row"><span>Complete the game<small>Every level unlocked (your gear stays as it is)</small></span><button type="button" id="cheat-complete">Complete</button></div>
       <div class="row"><span>Reset<small>Back to where you were before the cheats</small></span><button type="button" id="cheat-reset">Reset</button></div>
       <p class="keyhint" id="cheat-note"></p>
     </section>
@@ -6229,15 +6229,14 @@
     cheats.god = e.target.checked;
     cheatsChanged();
   });
-  $('cheat-complete').addEventListener('click', () => { // every level cleared (enough to have paid out), all the gear for them owned
+  // Complete the game: every level counts as cleared once, which opens them all (the last one cleared opens every
+  // level), puts each level's gear on sale, and leaves the levels their remaining payouts. Gear is left as it is.
+  $('cheat-complete').addEventListener('click', () => {
     keepBefore();
-    progress.cleared = LEVELS.map((lv, i) => Math.max(progress.cleared[i], PAYOUTS));
-    progress.armour = Math.max(progress.armour, lastTier());
-    progress.guns = progress.guns.map((g) => Math.max(g, lastTier()));
-    for (let i = 0; i < 6; i++) armGun(i);
+    progress.cleared = LEVELS.map((lv, i) => Math.max(progress.cleared[i], 1));
     saveProgress();
     cheatsChanged();
-    showNotice('Every level is yours');
+    showNotice('Every level is unlocked');
   });
   $('cheat-reset').addEventListener('click', () => { // back to exactly where you were before the first cheat
     if (cheats.before) {
