@@ -4084,6 +4084,7 @@
   // ---- the plaza's props: built the first time you come, then shown only there ----
   // Gates stand in the north wall, one per level, evenly spaced; the stalls fill the west and east walls' middles.
   let plazaGroup = null, plazaGoods = null, goodsTier = -1;
+  const plazaKeepers = []; // the armourer wears, and the gunsmith holds, what you're after
   const plazaGates = [], plazaStands = [];
   const gateX = (i) => 1 + (i + 0.5) * (13 / LEVELS.length);
   function labelTexture(lines, w, h) { // a canvas sign: [text, css font, colour] per line
@@ -4172,6 +4173,7 @@
       keeper.root.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
       keeper.root.scale.setScalar(1.75); // shopkeepers stand tall behind their counters
       setTag(keeper, side < 0 ? 'Armourer' : 'Gunsmith');
+      plazaKeepers.push(keeper);
       for (const z of [5.4, 7.6]) glowSprite(0xffa040, 0.45, front - side * 0.05, 0.82, z); // lanterns under the awning
       for (const z of [5.4, 7.6]) add(new THREE.BoxGeometry(0.07, 0.1, 0.07), new THREE.MeshBasicMaterial({ color: 0xffc070 }), front - side * 0.05, 0.82, z);
     }
@@ -4229,6 +4231,10 @@
     for (const m of plazaStands) m.color.set(GEAR[goal].look.body); // the armour on show is the next you need
     if (goodsTier !== goal) { // three weapons of the loadout you're after, laid on the gunsmith's counter
       goodsTier = goal;
+      dressAvatar(plazaKeepers[0], goal);
+      armAvatar(plazaKeepers[0], null);
+      dressAvatar(plazaKeepers[1], Math.max(0, goal - 1));
+      armAvatar(plazaKeepers[1], LOADOUTS[goal][3]);
       plazaGoods.clear();
       for (const [i, z, turn] of [[2, 5.6, 0.3], [3, 6.6, -0.2], [5, 7.5, 0.4]]) {
         const g = buildWeapon(LOADOUTS[goal][i]);
@@ -6349,6 +6355,7 @@
       v: NETV, r: role, n: net.nick, ep: net.ep, x: +p.x.toFixed(2), y: +p.y.toFixed(2), a: +wrap(p.a).toFixed(3),
       pk: net.myPick, pr: taken.map((k) => k.id).join(','), sh: net.myShots,
       ar: +armourCut().toFixed(2), // your armour: the host takes it off what creatures do to you
+      at: progress.armour, wt: gun().tier * 6 + gun().slot, // which armour you wear and which weapon you hold, for your body
       ...(jumpZ > 0 ? { z: +jumpZ.toFixed(2) } : {}) // height off the floor, only while jumping
     };
   }
@@ -6450,6 +6457,8 @@
     rec.a = num(st.a, -10, 10, rec.a);
     rec.z = num(st.z, 0, 0.6, 0);
     rec.gearCut = num(st.ar, 0, 0.9, 0);
+    rec.armourTier = int(st.at, 0, GEAR.length - 1, 0);
+    rec.wt = int(st.wt, 0, LOADOUTS.length * 6 - 1, 0);
     rec.picked = int(st.pk, 0, 99, 0);
     const perks = typeof st.pr === 'string' ? st.pr.slice(0, 300) : '';
     if (perks !== rec.perks) {
@@ -6654,45 +6663,118 @@
     choosePerk(Math.floor(Math.random() * perkOffer.length));
   }
 
-  // ---- other players' bodies: armour in their colour, a lit visor, a gun, and their name above ----
-  let avatarGeo = null;
-  function makeAvatar(color) {
-    if (!avatarGeo) {
-      avatarGeo = {
-        leg: new THREE.CylinderGeometry(0.035, 0.03, 0.26, 10), torso: rbox(0.2, 0.2, 0.13), pad: rbox(0.08, 0.05, 0.1),
-        head: new THREE.SphereGeometry(0.065, 16, 12), visor: rbox(0.1, 0.028, 0.03), arm: new THREE.CylinderGeometry(0.03, 0.026, 0.18, 8),
-        gun: rbox(0.045, 0.055, 0.24), flash: new THREE.PlaneGeometry(0.18, 0.18)
-      };
+  // Bakes every mesh under `root` into one mesh per material, in root's space (for parts that never move apart):
+  // a body's fixed parts or a held gun drawn in a handful of draw calls instead of dozens.
+  function bakeGroup(root) {
+    root.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), byMat = new Map();
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      if (!byMat.has(o.material)) byMat.set(o.material, []);
+      byMat.get(o.material).push({ geo: o.geometry, m: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld) });
+    });
+    const out = new THREE.Group(), v = new THREE.Vector3(), nm = new THREE.Matrix3();
+    for (const [material, parts] of byMat) {
+      let nv = 0, ni = 0;
+      for (const q of parts) { nv += q.geo.attributes.position.count; ni += q.geo.index ? q.geo.index.count : q.geo.attributes.position.count; }
+      const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), idx = new Uint32Array(ni);
+      let vo = 0, io = 0;
+      for (const q of parts) {
+        const P = q.geo.attributes.position, N = q.geo.attributes.normal, U = q.geo.attributes.uv, I = q.geo.index;
+        nm.getNormalMatrix(q.m);
+        for (let i = 0; i < P.count; i++) {
+          v.fromBufferAttribute(P, i).applyMatrix4(q.m); pos.set([v.x, v.y, v.z], (vo + i) * 3);
+          if (N) { v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); nor.set([v.x, v.y, v.z], (vo + i) * 3); }
+          if (U) uv.set([U.getX(i), U.getY(i)], (vo + i) * 2);
+        }
+        if (I) for (let i = 0; i < I.count; i++) idx[io + i] = I.getX(i) + vo;
+        else for (let i = 0; i < P.count; i++) idx[io + i] = vo + i;
+        vo += P.count;
+        io += I ? I.count : P.count;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+      g.computeBoundingSphere();
+      out.add(new THREE.Mesh(g, material));
     }
-    const G = avatarGeo, root = new THREE.Group(), body = new THREE.Group(), dark = mat(0x18181c, 'dark');
-    root.add(body); // the body tips over when its player is down; the name tag stays upright on the root
-    const armor = new THREE.MeshStandardMaterial({ metalness: 0.35, roughness: 0.55, envMapIntensity: 0.7 });
-    const visor = new THREE.MeshBasicMaterial();
-    const part = (geo, m, x, y, z, rx) => {
-      const o = new THREE.Mesh(geo, m);
-      o.position.set(x, y, z);
-      o.rotation.x = rx || 0;
-      body.add(o);
-      return o;
+    return out;
+  }
+
+  // ---- other players' bodies ----
+  // A soldier: boots, jointed legs, a belt with pouches, a pack, a helmet with a visor lit in their colour, and arms
+  // holding the weapon they're using right now (a small copy of the real model). Over that, the armour they own:
+  // none (field fatigues in their colour), Ironhide (a long leather coat, an iron breastplate and round pauldrons),
+  // Stormguard (white ceramic plates with glowing blue seams) or Voidweave (black plates lit violet, a hood and cape).
+  // Their colour always shows: visor, armband and pauldron stripes, and their name above. Shapes and the gear's
+  // materials are shared; each body has its own colour materials. Body space: y up from the feet, +z forward.
+  let avatarGeo = null;
+  const AV = { // where things are: hips, shoulders, the hands on the weapon (right on the grip, left under the barrel)
+    hipY: 0.29, hipX: 0.045, shoulder: [0.1, 0.47, 0], elbowR: [0.11, 0.37, 0.05], handR: [0.04, 0.39, 0.13],
+    elbowL: [-0.1, 0.38, 0.13], handL: [-0.012, 0.405, 0.27], gunScale: 0.4
+  };
+  function avatarShapes() {
+    if (avatarGeo) return avatarGeo;
+    const T = (pts, r0, r1, segs = 6, radial = 10) => taper(pts, (s) => r0 + (r1 - r0) * s, segs, radial);
+    const sh = AV.shoulder;
+    avatarGeo = {
+      thigh: T([[0, 0, 0], [0, -0.07, 0.006], [0, -0.14, 0]], 0.034, 0.027),
+      shin: T([[0, 0, 0], [0, -0.06, -0.005], [0, -0.115, 0]], 0.027, 0.022),
+      boot: rbox(0.058, 0.045, 0.095, 0.012), hips: rbox(0.15, 0.06, 0.095, 0.02), pouch: rbox(0.036, 0.036, 0.026, 0.008),
+      torso: rbox(0.17, 0.16, 0.105, 0.03), belly: rbox(0.14, 0.06, 0.09, 0.02), pack: rbox(0.12, 0.13, 0.05, 0.015),
+      neck: new THREE.CylinderGeometry(0.024, 0.028, 0.04, 10), head: new THREE.SphereGeometry(0.056, 18, 14),
+      helmet: new THREE.SphereGeometry(0.066, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      visor: new THREE.CylinderGeometry(0.068, 0.068, 0.03, 20, 1, true, -0.95, 1.9),
+      upperR: T([[sh[0], sh[1], sh[2]], AV.elbowR], 0.03, 0.025), foreR: T([AV.elbowR, AV.handR], 0.025, 0.021),
+      upperL: T([[-sh[0], sh[1], sh[2]], AV.elbowL], 0.03, 0.025), foreL: T([AV.elbowL, AV.handL], 0.025, 0.021),
+      hand: new THREE.SphereGeometry(0.022, 10, 8), shoulderBall: new THREE.SphereGeometry(0.034, 12, 10),
+      band: new THREE.CylinderGeometry(0.032, 0.032, 0.022, 12, 1, true),
+      dome: new THREE.SphereGeometry(0.055, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+      plate: rbox(0.19, 0.15, 0.035, 0.012), plateBack: rbox(0.18, 0.14, 0.03, 0.012), tails: rbox(0.18, 0.17, 0.115, 0.025),
+      brim: new THREE.CylinderGeometry(0.088, 0.092, 0.008, 24), crest: rbox(0.012, 0.03, 0.11, 0.005),
+      pad: rbox(0.075, 0.035, 0.095, 0.012), stripe: rbox(0.077, 0.006, 0.097, 0.002), seam: new THREE.BoxGeometry(1, 1, 1),
+      thighPlate: rbox(0.06, 0.09, 0.02, 0.008), knee: new THREE.SphereGeometry(0.03, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      hood: new THREE.SphereGeometry(0.078, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), cape: new THREE.PlaneGeometry(0.17, 0.3),
+      rivet: new THREE.SphereGeometry(0.006, 6, 4), sash: rbox(0.03, 0.2, 0.01, 0.004), flash: new THREE.PlaneGeometry(0.18, 0.18)
     };
-    const legs = [-0.05, 0.05].map((x) => {
-      const hip = new THREE.Group();
-      hip.position.set(x, 0.27, 0);
-      const leg = new THREE.Mesh(G.leg, dark);
-      leg.position.y = -0.13;
-      hip.add(leg);
+    return avatarGeo;
+  }
+  // Materials the bodies share: fabric and webbing, and each armour's plates, trim and glow.
+  const AVM = {};
+  function avatarMats() {
+    if (AVM.cloth) return AVM;
+    const std = (color, metal, rough, extra) => new THREE.MeshStandardMaterial(Object.assign({ color: color, metalness: metal, roughness: rough, envMapIntensity: 0.6 }, extra || {}));
+    Object.assign(AVM, {
+      cloth: std(0x3d4236, 0, 0.92), webbing: std(0x24261f, 0, 0.85), boot: std(0x1b1a18, 0.1, 0.7), dark: mat(0x18181c, 'dark'),
+      helm0: std(0x4a5040, 0.2, 0.6), leather: std(0x5a3a22, 0.05, 0.75), iron: std(0x4a4c52, 0.85, 0.35), brass: std(0xb8902e, 0.9, 0.35),
+      ceramic: std(0xdfe3e8, 0.05, 0.3), stormGlow: new THREE.MeshBasicMaterial({ color: 0x6fd8ff }),
+      voidPlate: std(0x1c1624, 0.6, 0.35), voidCloth: std(0x241a30, 0, 0.9, { side: THREE.DoubleSide }), voidGlow: new THREE.MeshBasicMaterial({ color: 0xb070ff })
+    });
+    return AVM;
+  }
+  function makeAvatar(color) {
+    const G = avatarShapes(), M = avatarMats();
+    const root = new THREE.Group(), body = new THREE.Group();
+    root.add(body); // the body tips over when its player is down; the name tag stays upright on the root
+    const accent = new THREE.MeshStandardMaterial({ metalness: 0.3, roughness: 0.55, envMapIntensity: 0.7 });
+    const visor = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    const part = (geo, m, x, y, z, parent) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); (parent || body).add(o); return o; };
+    // (The fixed parts of the body are built by dressAvatar, with the armour, and baked together.)
+    const legs = [-1, 1].map((sx) => {
+      const hip = new THREE.Group(), knee = new THREE.Group();
+      hip.position.set(sx * AV.hipX, AV.hipY, 0);
+      knee.position.set(0, -0.14, 0);
+      hip.add(knee);
+      part(G.thigh, M.cloth, 0, 0, 0, hip);
+      part(G.shin, M.cloth, 0, 0, 0, knee);
+      part(G.boot, M.boot, 0, -0.125, 0.015, knee);
       body.add(hip);
+      hip.userData.knee = knee;
       return hip;
     });
-    part(G.torso, armor, 0, 0.37, 0);
-    part(G.pad, armor, -0.125, 0.455, 0);
-    part(G.pad, armor, 0.125, 0.455, 0);
-    part(G.head, dark, 0, 0.53, 0);
-    part(G.visor, visor, 0, 0.535, 0.056);
-    part(G.arm, armor, -0.09, 0.39, 0.08, Math.PI / 2 - 0.25);
-    part(G.arm, armor, 0.09, 0.39, 0.08, Math.PI / 2 - 0.25);
-    part(G.gun, dark, 0.03, 0.37, 0.2);
-    const flare = part(G.flash, new THREE.MeshBasicMaterial({ map: flashTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 0.03, 0.38, 0.36);
+    const flare = part(G.flash, new THREE.MeshBasicMaterial({ map: flashTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 0.04, 0.45, 0.36);
     flare.visible = false;
     const tag = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, fog: false }));
     tag.position.y = 0.8;
@@ -6700,9 +6782,106 @@
     tag.renderOrder = 10;
     root.add(tag);
     scene.add(root);
-    const av = { root: root, body: body, legs: legs, flare: flare, tag: tag, armor: armor, visor: visor, label: '', color: -1, x: 0, y: 0, a: 0, step: 0 };
+    const av = { root: root, body: body, legs: legs, flare: flare, tag: tag, armor: accent, visor: visor,
+      fixed: null, outfit: [], gun: null, tier: -1, wt: -1, cape: null, label: '', color: -1, x: 0, y: 0, a: 0, step: 0 };
     paintAvatar(av, color);
+    dressAvatar(av, 0);
     return av;
+  }
+  // Put armour tier t on a body (taking off what it wore). The fixed parts, body and armour together, are built in
+  // a group and baked into one mesh per material; the legs' pieces stay on the legs, which move.
+  function dressAvatar(av, t) {
+    const G = avatarShapes(), M = avatarMats();
+    av.tier = t;
+    for (const o of av.outfit) o.parent.remove(o); // what was on the legs and the cape
+    av.outfit = [];
+    av.cape = null;
+    if (av.fixed) { av.body.remove(av.fixed); for (const m of av.fixed.children) m.geometry.dispose(); }
+    const fixed = new THREE.Group();
+    const on = (geo, m, x, y, z, parent, rx = 0, ry = 0, rz = 0, sc = null) => {
+      const o = new THREE.Mesh(geo, m);
+      o.position.set(x, y, z);
+      o.rotation.set(rx, ry, rz);
+      if (sc) o.scale.set(sc[0], sc[1], sc[2]);
+      (parent || fixed).add(o);
+      if (parent) av.outfit.push(o);
+      return o;
+    };
+    const seam = (m, x, y, z, w, h, d) => on(G.seam, m, x, y, z, null, 0, 0, 0, [w, h, d]);
+    // The body: belt and pouches, torso (fatigues in your colour; armour covers them), pack, head and helmet,
+    // visor, arms on the weapon, hands, and an armband in your colour.
+    on(G.hips, M.webbing, 0, 0.3, 0);
+    for (const x of [-0.055, 0, 0.055]) on(G.pouch, M.webbing, x, 0.3, 0.055);
+    on(G.belly, M.cloth, 0, 0.345, 0);
+    on(G.torso, t === 0 ? av.armor : M.cloth, 0, 0.41, 0);
+    on(G.pack, M.webbing, 0, 0.42, -0.075);
+    on(G.neck, M.dark, 0, 0.505, 0);
+    on(G.head, M.dark, 0, 0.555, 0);
+    on(G.helmet, t === 0 ? M.helm0 : t === 1 ? M.iron : t === 2 ? M.ceramic : M.voidPlate, 0, 0.555, 0);
+    on(G.visor, av.visor, 0, 0.552, 0.006);
+    for (const g of [G.upperR, G.foreR, G.upperL, G.foreL]) on(g, M.cloth, 0, 0, 0);
+    for (const sx of [-1, 1]) on(G.shoulderBall, M.cloth, sx * AV.shoulder[0], AV.shoulder[1], 0);
+    on(G.hand, M.dark, AV.handR[0], AV.handR[1], AV.handR[2]);
+    on(G.hand, M.dark, AV.handL[0], AV.handL[1], AV.handL[2]);
+    on(G.band, av.armor, -0.1, 0.43, 0.06, null, 0.85);
+    const finish = () => { av.fixed = bakeGroup(fixed); av.body.add(av.fixed); };
+    if (t === 0) {
+      for (const sx of [-1, 1]) on(G.pad, av.armor, sx * 0.105, 0.485, 0, null, 0, 0, sx * -0.35, [0.8, 1, 0.8]);
+      return finish();
+    }
+    const plate = t === 1 ? M.iron : t === 2 ? M.ceramic : M.voidPlate, glow = t === 2 ? M.stormGlow : M.voidGlow;
+    // Pauldrons with a stripe of your colour, and plates front and back.
+    for (const sx of [-1, 1]) {
+      if (t === 1) {
+        on(G.dome, plate, sx * 0.11, 0.475, 0, null, 0, 0, sx * -0.5, [1.15, 0.9, 1.15]);
+        on(G.stripe, av.armor, sx * 0.112, 0.5, 0, null, 0, 0, sx * -0.5, [0.7, 1, 0.9]);
+      } else {
+        on(G.pad, plate, sx * 0.11, 0.488, 0, null, 0, 0, sx * -0.4);
+        on(G.stripe, av.armor, sx * 0.112, 0.508, 0, null, 0, 0, sx * -0.4);
+        seam(glow, sx * 0.145, 0.474, 0, 0.004, 0.012, 0.09);
+      }
+    }
+    on(G.plate, plate, 0, 0.425, 0.045);
+    on(G.plateBack, plate, 0, 0.42, -0.05);
+    if (t === 1) { // Ironhide: a long leather coat over the legs, rivets, a brass-buckled sash in your colour, a brimmed iron helmet
+      on(G.tails, M.leather, 0, 0.27, -0.005);
+      for (const x of [-0.07, -0.035, 0.035, 0.07]) for (const y of [0.37, 0.48]) on(G.rivet, M.brass, x, y, 0.064);
+      on(G.sash, av.armor, 0, 0.41, 0.066, null, 0, 0, 0.75);
+      on(G.rivet, M.brass, 0.02, 0.41, 0.072, null, 0, 0, 0, [1.6, 1.6, 1.6]);
+      on(G.brim, M.iron, 0, 0.565, 0);
+      on(G.crest, M.iron, 0, 0.62, -0.005);
+    } else { // Stormguard and Voidweave: glowing seams, thigh plates and knee guards
+      seam(glow, 0, 0.425, 0.064, 0.16, 0.006, 0.004);
+      seam(glow, 0, 0.375, 0.064, 0.006, 0.07, 0.004);
+      for (const sx of [-1, 1]) seam(glow, sx * 0.093, 0.425, 0.064, 0.004, 0.12, 0.004);
+      for (const leg of av.legs) {
+        on(G.thighPlate, plate, 0, -0.065, 0.03, leg);
+        on(G.knee, plate, 0, 0, 0.024, leg.userData.knee, Math.PI / 2);
+      }
+      seam(glow, 0, 0.6, 0.06, 0.07, 0.006, 0.006); // a lit brow on the helmet
+      if (t === 3) { // a hood over the helmet and a cape down the back (which moves, so it stays a part of its own)
+        on(G.hood, M.voidCloth, 0, 0.55, -0.01, null, -0.15);
+        av.cape = on(G.cape, M.voidCloth, 0, 0.36, -0.105, av.body);
+      }
+    }
+    finish();
+  }
+  // Put weapon w in a body's hands (a shared, scaled-down copy of its model), and move the muzzle flash to its end.
+  const avatarGuns = {};
+  function armAvatar(av, w) {
+    if (av.gun) av.body.remove(av.gun);
+    av.gun = null;
+    av.wt = w ? w.tier * 6 + w.slot : -2;
+    if (!w) return;
+    const key = w.tier + ':' + w.slot;
+    if (!avatarGuns[key]) { const src = buildWeapon(w); avatarGuns[key] = bakeGroup(src); avatarGuns[key].userData.muzzleZ = src.userData.muzzleZ; }
+    const g = avatarGuns[key].clone(), s = AV.gunScale;
+    g.scale.setScalar(s);
+    g.rotation.y = Math.PI; // its models point down -z, the body faces +z
+    g.position.set(AV.handR[0], AV.handR[1] + 0.12 * s, AV.handR[2] + 0.04 * s); // the grip in the right hand
+    av.body.add(g);
+    av.gun = g;
+    av.flare.position.set(AV.handR[0], g.position.y + 0.03 * s, g.position.z - avatarGuns[key].userData.muzzleZ * s + 0.03);
   }
   function paintAvatar(av, color) {
     av.color = color;
@@ -6735,8 +6914,9 @@
     const av = rec.avatar;
     if (!av) return;
     scene.remove(av.root);
-    av.armor.dispose();
+    av.armor.dispose(); // its own colour materials and baked body (shapes and gear materials are shared)
     av.visor.dispose();
+    if (av.fixed) for (const m of av.fixed.children) m.geometry.dispose();
     av.flare.material.dispose();
     if (av.tag.material.map) av.tag.material.map.dispose();
     av.tag.material.dispose();
@@ -6748,6 +6928,8 @@
       if (!o.avatar) { o.avatar = makeAvatar(o.color); o.avatar.x = o.x; o.avatar.y = o.y; o.avatar.z = 0; o.avatar.a = o.a; }
       const av = o.avatar;
       if (av.color !== o.color) paintAvatar(av, o.color);
+      if (av.tier !== (o.armourTier || 0)) dressAvatar(av, o.armourTier || 0);
+      if (av.wt !== (o.wt || 0)) armAvatar(av, LOADOUTS[Math.floor((o.wt || 0) / 6)][(o.wt || 0) % 6]);
       const label = (isTalking(o) ? '🔊 ' : '') + (o.down ? o.nick + ' · down' : o.nick);
       if (av.label !== label) setTag(av, label);
       const ox = av.x, oy = av.y;
@@ -6761,11 +6943,15 @@
       const swing = airborne ? 0.35 : Math.sin(av.step) * 0.6 * Math.min(1, speed / 1.5); // legs apart mid-jump
       av.legs[0].rotation.x = swing;
       av.legs[1].rotation.x = -swing;
+      av.legs[0].userData.knee.rotation.x = airborne ? 0.6 : Math.max(0, Math.sin(av.step)) * 0.7 * Math.min(1, speed / 1.5); // knees bend as each leg swings through
+      av.legs[1].userData.knee.rotation.x = airborne ? 0.6 : Math.max(0, -Math.sin(av.step)) * 0.7 * Math.min(1, speed / 1.5);
+      if (!o.down) av.body.position.y = Math.abs(Math.cos(av.step)) * 0.008 * Math.min(1, speed / 1.5);
+      if (av.cape) av.cape.rotation.x = 0.12 + 0.35 * Math.min(1, speed / 2) + Math.sin(performance.now() / 300 + av.x) * 0.04;
       av.root.position.set(av.x, av.z, av.y);
       av.root.visible = Math.hypot(av.x - p.x, av.y - p.y) > 0.35; // never drawn around your own camera
       av.root.rotation.y = Math.atan2(Math.cos(av.a), Math.sin(av.a));
       av.body.rotation.z = o.down ? Math.PI / 2 : 0;
-      av.body.position.y = o.down ? 0.07 : 0;
+      if (o.down) av.body.position.y = 0.07;
       av.tag.position.y = o.down ? 0.4 : 0.8;
       o.flash -= dt;
       av.flare.visible = o.flash > 0 && !o.down;
