@@ -14,7 +14,7 @@ Three levels: **The Pit**, brick tunnels full of demons; **Frozen Depths**, a bi
 - after Frozen Depths: Stormguard Mail and the Storm Arsenal (Arc Pistol, Needler, Scatter Laser, Lance, Cluster Mortar, Storm Caller);
 - after The Overgrowth: Voidweave Armour and the Void Arsenal (Seeker, Shredder, Void Scatter, Singularity Rifle, Nova Launcher, Annihilator).
 
-The next level stays shut until you own all of it. The whole set costs exactly three clears of the level before. Every level is harder than the last, even with the gear it asks for. Coins and gear are saved in your browser. Online, everyone who clears a level is paid and can shop from the end screen, and only a host with the next level's gear can take the team on.
+The next level stays shut until you own all of it. The whole set costs exactly three clears of the level before. Each level pays out three times and then closes, so you have to buy the gear and go on. Gear is only sold for levels that exist. Once you've cleared the last level, every level is open to play as you like. Every level is harder than the last, even with the gear it asks for. Coins and gear are saved in your browser. Online, everyone who clears a level is paid and can shop from the end screen, and only a host with the next level's gear can take the team on.
 
 Co-op on the website has proximity voice chat: turn on your microphone in Settings › Voice chat, then hold V to talk. Teammates hear you louder the closer you are, from the direction you're in, and muffled through walls.
 

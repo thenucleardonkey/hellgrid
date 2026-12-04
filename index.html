@@ -143,7 +143,8 @@
   .home-coins { float: right; color: #ffd890; letter-spacing: 0.04em; }
   .home-coins:empty { display: none; }
   .level-tile { position: relative; }
-  .level-tile.locked::after { content: '🔒'; position: absolute; top: 3px; right: 5px; font-size: 11px; } /* a corner badge: no extra line */
+  .level-tile.locked::after, .level-tile.done::after { content: '🔒'; position: absolute; top: 3px; right: 5px; font-size: 11px; } /* a corner badge: no extra line */
+  .level-tile.done::after { content: '✓'; color: #9fdf6a; font-weight: 800; font-size: 13px; top: 2px; }
 
   /* Settings panel. */
   .settings-btn { padding: 8px 14px; font-weight: 600; }
@@ -866,26 +867,43 @@
   function saveProgress() {
     try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); } catch (e) { /* this visit only */ }
   }
-  // Tier t is on sale once level t is cleared; you own it when you have its armour and all six of its weapons; and
-  // level n opens only when you own tier n - 1.
-  const tierOnSale = (t) => t > 0 && t < GEAR.length && LEVELS[t - 1] && progress.cleared[t - 1] > 0;
+  // Tier t is made for level t + 1: it's on sale only if that level exists (no gear for levels still to come) and
+  // once level t has been cleared. You own it when you have its armour and all six of its weapons.
+  const tierOnSale = (t) => t > 0 && t < GEAR.length && !!LEVELS[t] && progress.cleared[t - 1] > 0;
   const tierBought = (t) => (progress.armour >= t ? 1 : 0) + progress.guns.filter((g) => g >= t).length; // of 7
   const ownsTier = (t) => tierBought(t) === 7;
-  const levelOpen = (n) => n === 1 || ownsTier(n - 1);
-  const lockedWhy = (n) => (progress.cleared[n - 2] > 0
-    ? 'Buy ' + GEAR[n - 1].armour.name + ' and the ' + GEAR[n - 1].name + ' (' + tierBought(n - 1) + ' of 7)'
-    : 'Clear ' + LEVELS[n - 2].name + ', then buy its gear');
+  const tierLeft = (t) => (progress.armour >= t ? 0 : tierPrice(t, ARMOUR_PRICE)) + // coins still needed for tier t
+    GUN_PRICE.reduce((a, u, slot) => a + (progress.guns[slot] >= t ? 0 : tierPrice(t, u)), 0);
+  // A level pays its reward three times: exactly the price of the next level's gear. Then it's done, and closes:
+  // you have to buy the gear and go on (unless you somehow can't afford the rest, so nobody is ever stuck). Level n
+  // opens once you own tier n - 1. Clear the last level and every level is open for good.
+  const PAYOUTS = 3;
+  const allDone = () => progress.cleared[LEVELS.length - 1] > 0;
+  const levelDone = (n) => n < LEVELS.length && progress.cleared[n - 1] >= PAYOUTS;
+  function levelOpen(n) {
+    if (!LEVELS[n - 1]) return false;
+    if (allDone()) return true;
+    if (n > 1 && !ownsTier(n - 1)) return false;
+    return !(levelDone(n) && progress.coins >= tierLeft(n));
+  }
+  const lockedWhy = (n) => (levelDone(n) && (n === 1 || ownsTier(n - 1))
+    ? 'Done: ' + LEVELS[n - 1].name + ' has paid all it will. Buy its gear and go on to ' + LEVELS[n].name
+    : progress.cleared[n - 2] > 0
+      ? 'Buy ' + GEAR[n - 1].armour.name + ' and the ' + GEAR[n - 1].name + ' (' + tierBought(n - 1) + ' of 7)'
+      : 'Clear ' + LEVELS[n - 2].name + ', then buy its gear');
   const armourCut = () => (GEAR[progress.armour].armour ? GEAR[progress.armour].armour.cut : 0);
   const gunTier = (slot) => progress.guns[slot];
   const weaponIn = (slot) => LOADOUTS[gunTier(slot)][slot]; // your weapon in that place of the rotation
   const gunName = (slot) => weaponIn(slot).name;
-  // Clearing a level: count it and pay its reward (alone, or as one of a team that cleared it).
+  // Clearing a level: count it, and pay its reward if it hasn't paid three times already (alone, or as one of a
+  // team that cleared it).
   function payClear(lv) {
     if (!lv || !lv.reward) return 0;
+    const paid = progress.cleared[lv.id - 1] < PAYOUTS ? lv.reward : 0;
     progress.cleared[lv.id - 1] += 1;
-    progress.coins += lv.reward;
+    progress.coins += paid;
     saveProgress();
-    return lv.reward;
+    return paid;
   }
   let ENEMY_TYPES = level.types.map((n) => MONSTERS[n]);
 
@@ -4198,7 +4216,9 @@
       const open = levelOpen(g.lv.id), n = progress.cleared[g.lv.id - 1], prev = LEVELS[g.lv.id - 2];
       if (g.sign.material.map) g.sign.material.map.dispose();
       g.sign.material.map = labelTexture([[g.lv.id + ' · ' + g.lv.name, '800 54px system-ui, sans-serif', open ? '#fff2dc' : '#9a8f84'],
-        [open ? (n ? 'Cleared ' + n + '×' : 'Not cleared yet') : progress.cleared[g.lv.id - 2] > 0 ? 'Needs ' + GEAR[g.lv.id - 1].name + ' & armour (' + tierBought(g.lv.id - 1) + '/7)' : 'Locked: clear ' + prev.name,
+        [open ? (allDone() ? 'Cleared ' + n + '×' : n < PAYOUTS && LEVELS[g.lv.id] ? 'Pays ' + (PAYOUTS - n) + ' more time' + (PAYOUTS - n > 1 ? 's' : '') : n ? 'Cleared ' + n + '×' : 'Not cleared yet')
+          : levelDone(g.lv.id) && (g.lv.id === 1 || ownsTier(g.lv.id - 1)) ? 'Done: on to ' + LEVELS[g.lv.id].name
+          : progress.cleared[g.lv.id - 2] > 0 ? 'Needs ' + GEAR[g.lv.id - 1].name + ' & armour (' + tierBought(g.lv.id - 1) + '/7)' : 'Locked: clear ' + prev.name,
           '600 40px system-ui, sans-serif', open ? '#ffd890' : '#c88070']], 640, 150);
       g.sign.material.needsUpdate = true;
       g.bars.visible = !open;
@@ -5958,9 +5978,15 @@
   // The end of a game. A clear pays the level's reward to everyone who was in it. Alone, you go on to the plaza (to
   // spend it, and through a gate to the next level); online, everyone can shop, and the host takes the team on.
   function showGameOver(text) {
-    const paid = won ? payClear(level) : 0;
+    const wasDone = allDone(), paid = won ? payClear(level) : 0;
+    let sub = paid ? '+' + paid + ' coins · ' + progress.coins + ' in all' : won && level.reward ? 'No more coins from this level' : '';
+    if (won && allDone() && !wasDone) sub += ' · Every level is yours: play any you like';
+    else if (paid && levelDone(level.id) && !allDone()) { // this clear finished it
+      sub += ' · ' + level.name + ' is done: ' + (ownsTier(level.id) ? 'go on to ' : 'buy your gear and go on to ') + LEVELS[level.id].name;
+    }
     msgText.textContent = text;
-    $('msg-sub').textContent = paid ? '+' + paid + ' coins · ' + progress.coins + ' in all' : '';
+    $('msg-sub').textContent = sub;
+    $('restart').hidden = net.role === 'guest' || !levelOpen(level.id); // the host decides; a done level can't be played again
     $('next-level').hidden = !(won && net.role === 'host' && LEVELS[level.id] && levelOpen(level.id + 1));
     $('to-plaza').hidden = !!net.role;
     $('over-shop').hidden = !net.role;
@@ -6749,6 +6775,7 @@
   // ---- starting, joining and leaving ----
   async function hostGame() {
     if (!net.lobby || net.role) return;
+    if (!levelOpen(homeLevel)) { net.note = 'No level is open to you: buy the gear for the next one in the plaza first.'; renderCoop(); return; }
     const name = 'hg-' + (Math.random().toString(36).slice(2) + '00000000').slice(0, 8);
     let g;
     try { g = await net.lobby.join(name); } catch (e) { net.note = 'Could not open a game just now. Try again in a moment.'; renderCoop(); return; }
@@ -6865,7 +6892,7 @@
   const teamEl = $('team'), bannerEl = $('banner'), coopEl = $('coop');
   let coopOpen = false, noticeTimer = 0;
   function renderTeam() {
-    $('restart').hidden = net.role === 'guest'; // the host starts the next game
+    $('restart').hidden = net.role === 'guest' || (over && !levelOpen(level.id)); // the host starts the next game, on an open level
     if (!net.role) { teamEl.hidden = true; return; }
     teamEl.textContent = '';
     for (const pl of players) {
@@ -7577,8 +7604,9 @@
     const saved = JSON.parse(localStorage.getItem(HOME_KEY) || 'null');
     if (saved && (saved.mode === 'solo' || saved.mode === 'coop')) homeMode = saved.mode;
     if (saved && typeof saved.diff === 'string' && DIFFICULTY.hasOwnProperty(saved.diff)) homeDiff = saved.diff;
-    if (saved && LEVELS[saved.level - 1] && levelOpen(saved.level)) homeLevel = saved.level;
+    if (saved && LEVELS[saved.level - 1]) homeLevel = saved.level;
   } catch (e) { /* defaults */ }
+  openHomeLevel();
   diff = DIFFICULTY[homeDiff];
   const saveHome = () => {
     try { localStorage.setItem(HOME_KEY, JSON.stringify({ mode: homeMode, diff: homeDiff, level: homeLevel })); } catch (e) { /* this visit only */ }
@@ -7597,7 +7625,13 @@
     return browser + ' on ' + system;
   }
 
+  // The level picked on the home screen, if it's open; otherwise the furthest one that is.
+  function openHomeLevel() {
+    if (levelOpen(homeLevel)) return;
+    for (let n = LEVELS.length; n >= 1; n--) if (levelOpen(n)) { homeLevel = n; return; }
+  }
   function renderHome() {
+    if (!gameGoing() || level.plaza) openHomeLevel();
     const guest = net.role === 'guest', going = gameGoing();
     document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === homeMode)));
     const shown = guest ? diffName() : homeDiff, shownLevel = guest ? level.id : homeLevel;
@@ -7607,7 +7641,9 @@
       const n = +b.dataset.level, open = levelOpen(n);
       b.setAttribute('aria-pressed', String(n === shownLevel));
       b.disabled = guest || !open;
-      b.classList.toggle('locked', !open);
+      const done = !open && levelDone(n) && (n === 1 || ownsTier(n - 1));
+      b.classList.toggle('locked', !open && !done);
+      b.classList.toggle('done', done);
       b.title = open ? LEVELS[n - 1].blurb : lockedWhy(n);
     });
     $('home-coins').textContent = progress.coins || progress.cleared.some((c) => c) ? progress.coins + ' coins' : '';
@@ -7619,7 +7655,7 @@
     let alt = '';
     if (going && net.role) alt = homeMode === 'solo' ? 'Leave and play solo' : guest ? '' : 'Restart for everyone';
     else if (going) alt = homeMode === 'solo' ? 'New game' : 'Play online';
-    $('home-primary').textContent = going ? 'Resume' : homeMode === 'coop' ? 'Play online' : 'Play';
+    $('home-primary').textContent = going ? 'Resume' : homeMode === 'coop' ? 'Play online' : anyOpen() ? 'Play' : 'To the plaza';
     $('home-secondary').textContent = alt;
     $('home-secondary').hidden = !alt;
     $('home-bug').href = 'https://github.com/thenucleardonkey/hellgrid/issues/new?template=bug.yml&device=' + encodeURIComponent(deviceName()) +
@@ -7643,7 +7679,8 @@
     } else if (shopRelock) { shopRelock = false; lockPointer(); }
   }
   // The tier you're working towards: the lowest you don't own all of yet (or the last).
-  const goalTier = () => { for (let t = 1; t < GEAR.length; t++) if (!ownsTier(t)) return t; return GEAR.length - 1; };
+  const lastTier = () => Math.min(GEAR.length, LEVELS.length) - 1; // the last tier a level exists for
+  const goalTier = () => { for (let t = 1; t <= lastTier(); t++) if (!ownsTier(t)) return t; return lastTier(); };
   // Whether an item of tier t can be bought: 'owned', 'buy' (coins permitting), 'locked' (its level not cleared yet)
   // or 'later' (the one before it first).
   function stepState(have, t) {
@@ -7679,13 +7716,13 @@
       list.appendChild(r);
       return r;
     };
-    const need = next ? 'To open ' + next.name + ' you need ' + GEAR[goal].armour.name + ' and the whole ' + GEAR[goal].name +
-      ': ' + tierBought(goal) + ' of 7 bought.' : '';
+    const need = ownsTier(goal) ? 'You own all the gear there is.' : 'To open ' + next.name + ' you need ' + GEAR[goal].armour.name + ' and the whole ' + GEAR[goal].name +
+      ': ' + tierBought(goal) + ' of 7 bought.';
     if (armour) {
       const cur = GEAR[progress.armour].armour;
       $('shop-note').textContent = 'Armour cuts the damage you take from every bite, spit and drop of venom. ' +
         (cur ? 'Wearing: ' + cur.name + '. ' : 'You have none yet. ') + need;
-      for (let t = 1; t < GEAR.length; t++) {
+      for (let t = 1; t <= lastTier(); t++) { // only armour for levels there are
         const a = GEAR[t].armour, st = stepState(progress.armour, t);
         const made = LEVELS[t] ? 'Made for ' + LEVELS[t].name + '. ' : 'Made for the levels to come. ';
         row(a.name, made + 'Takes ' + Math.round(a.cut * 100) + '% less damage.' + (st === 'locked' ? ' ' + lockText(t) + '.' : ''),
@@ -7704,7 +7741,7 @@
         const st = stepState(gunTier(w.slot), t);
         row((w.slot + 1) + '. ' + w.name, w.text + ' Replaces your ' + LOADOUTS[t - 1][w.slot].name + '.', st, tierPrice(t, GUN_PRICE[w.slot]), () => buyGear('gun', w.slot));
       });
-      for (let u = t + 1; u < GEAR.length; u++) {
+      for (let u = t + 1; u <= lastTier(); u++) {
         row(GEAR[u].name, LOADOUTS[u].map((w) => w.name).join(', ') + '. ' + (LEVELS[u] ? 'For ' + LEVELS[u].name + '.' : 'For the levels to come.'), 'locked', 0, null,
           tierOnSale(u) ? 'Later' : '🔒 Locked');
       }
@@ -7745,7 +7782,7 @@
       homeRelock = homeRelock || document.pointerLockElement === canvas;
       releasePointer();
       if (net.role) homeMode = 'coop';
-      if (gameGoing()) { homeDiff = diffName(); homeLevel = level.id; } // what's being played
+      if (gameGoing() && !level.plaza) { homeDiff = diffName(); homeLevel = level.id; } // what's being played (the plaza isn't a level)
       renderHome();
       $('home-primary').focus();
     } else if (perkOpen) perkBoxEl.focus();
@@ -7784,8 +7821,16 @@
       if (levelOpen(n)) { homeLevel = n; startSolo(); } else showNotice('Locked: ' + lockedWhy(n));
     }
   }
+  const anyOpen = () => LEVELS.some((lv) => levelOpen(lv.id));
   function startSolo() {
     if (net.role) leaveGame('');
+    openHomeLevel();
+    if (!levelOpen(homeLevel)) { // every level you could play has paid out: the plaza, to buy what's next
+      enterPlaza();
+      const n = LEVELS.findIndex((lv, i) => i > 0 && !levelOpen(lv.id) && !levelDone(lv.id) && progress.cleared[i - 1] > 0) + 1;
+      if (n > 1) showNotice(lockedWhy(n));
+      return;
+    }
     diff = DIFFICULTY[homeDiff];
     setLevel(LEVELS[homeLevel - 1]);
     saveHome();
