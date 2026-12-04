@@ -173,6 +173,17 @@
   .slot { min-width: 84px; font-size: 13px; }
   .seg button[aria-pressed="true"], .slot[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: transparent; }
   .panel-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+  /* The hidden cheats: a faint name at the very bottom (tap it 5 times for a code box), and the panel itself. */
+  .build-tag { margin: 14px 0 0; text-align: center; font-size: 11px; color: rgba(255, 255, 255, 0.18); user-select: none; -webkit-user-select: none; cursor: default; }
+  .cheat-entry { display: flex; gap: 8px; justify-content: center; margin-top: 10px; }
+  .cheat-entry[hidden] { display: none; }
+  .cheat-entry input { width: 120px; font: inherit; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: #120a09; color: var(--fg); text-align: center; letter-spacing: 0.2em; }
+  .cheat-entry.wrong input { border-color: #d33; }
+  .cheats { margin-top: 14px; padding: 2px 12px 8px; border: 1px dashed #b8892e; border-radius: 12px; background: rgba(216, 162, 58, 0.06); }
+  .cheats[hidden] { display: none; }
+  .cheats h3 { color: #d8a23a !important; }
+  .cheats .row small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+  .cheats button { padding: 6px 12px; font-weight: 700; }
   .keyhint { color: var(--muted); font-size: 13px; }
   @media (max-width: 420px) { .slot { min-width: 64px; padding: 7px 8px; } }
 
@@ -484,6 +495,19 @@
       <span class="keyhint">Click a slot, then press a key. Esc cancels, Backspace clears.</span>
       <button type="button" id="reset-binds">Reset keys</button>
     </div>
+    <section class="cheats" id="cheats" hidden aria-labelledby="cheats-h">
+      <h3 id="cheats-h">Cheats</h3>
+      <label class="row"><span>Infinite money</span><input type="checkbox" id="cheat-money"></label>
+      <label class="row"><span>Infinite health</span><input type="checkbox" id="cheat-god"></label>
+      <div class="row"><span>Complete the game<small>Every level cleared, all the gear owned</small></span><button type="button" id="cheat-complete">Complete</button></div>
+      <div class="row"><span>Reset<small>Back to where you were before the cheats</small></span><button type="button" id="cheat-reset">Reset</button></div>
+      <p class="keyhint" id="cheat-note"></p>
+    </section>
+    <div class="cheat-entry" id="cheat-entry" hidden>
+      <input type="text" id="cheat-code" inputmode="numeric" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Code" aria-label="Code">
+      <button type="button" id="cheat-try">OK</button>
+    </div>
+    <p class="build-tag" id="build-tag">Hellgrid</p>
   </div>
 </div>
 
@@ -895,6 +919,29 @@
   const gunTier = (slot) => progress.guns[slot];
   const weaponIn = (slot) => LOADOUTS[gunTier(slot)][slot]; // your weapon in that place of the rotation
   const gunName = (slot) => weaponIn(slot).name;
+  // ---- cheats (hidden in Settings: type the code there, or tap the faint name at the bottom five times) ----
+  // Only a hash of the code is kept here. Before the first cheat changes anything, your progress is copied, and Reset
+  // puts it back exactly (and turns the cheats off). Infinite money: buying costs nothing (you can still only buy what
+  // you've unlocked). Infinite health: nothing hurts you, and online the host is told so. The state is saved, so a
+  // reload keeps the cheats on and Reset still works.
+  const CHEAT_KEY = 'hellgrid.cheats.v1', CHEAT_HASH = 0x746e7b6d;
+  const fnv = (str) => { let h = 0x811c9dc5; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0; return h >>> 0; };
+  const cheats = (function () {
+    const c = { unlocked: false, money: false, god: false, before: null };
+    try {
+      const saved = JSON.parse(localStorage.getItem(CHEAT_KEY) || 'null');
+      if (saved && typeof saved === 'object') { c.money = saved.money === true; c.god = saved.god === true; if (saved.before && typeof saved.before === 'object') c.before = saved.before; }
+    } catch (e) { /* none */ }
+    c.unlocked = c.money || c.god || !!c.before; // with cheats in use, the panel stays reachable
+    return c;
+  })();
+  function saveCheats() {
+    try { localStorage.setItem(CHEAT_KEY, JSON.stringify({ money: cheats.money, god: cheats.god, before: cheats.before })); } catch (e) { /* this visit only */ }
+  }
+  const keepBefore = () => { if (!cheats.before) cheats.before = JSON.parse(JSON.stringify(progress)); };
+  const canPay = (price) => cheats.money || progress.coins >= price;
+  const coinText = () => (cheats.money ? '∞' : String(progress.coins));
+
   // Clearing a level: count it, and pay its reward if it hasn't paid three times already (alone, or as one of a
   // team that cleared it).
   function payClear(lv) {
@@ -5312,7 +5359,7 @@
 
   // How much of a hit a player takes: Thick Skin, then their armour (yours from your gear; a teammate's from their
   // presence). Creature hits are scaled up by the level (foe.dmg) before this.
-  const hurtScale = (pl) => (1 - pl.mods.armor) * (1 - (pl.local ? armourCut() : pl.gearCut || 0));
+  const hurtScale = (pl) => ((pl.local ? cheats.god : pl.god) ? 0 : (1 - pl.mods.armor) * (1 - (pl.local ? armourCut() : pl.gearCut || 0)));
   // The nearest standing player to a point, and how far away they are.
   function nearestPlayer(x, y) {
     let best = null, bd = Infinity;
@@ -6006,7 +6053,7 @@
     $('wave-label').textContent = level.plaza ? 'Coins' : 'Wave';
     const pb = $('plaza-btn'), away = !!net.role; // the plaza is for solo play
     if (pb.hidden !== away) pb.hidden = away;
-    waveEl.textContent = level.plaza ? progress.coins : wave + '/' + WAVES;
+    waveEl.textContent = level.plaza ? coinText() : wave + '/' + WAVES;
     gunEl.textContent = gun().name;
   }
 
@@ -6015,6 +6062,10 @@
   window.addEventListener('keydown', (e) => {
     audioInit();
     if (capture) { e.preventDefault(); finishCapture(e.code); return; }
+    if (settingsOpen && /^(Digit|Numpad)\d$/.test(e.code) && !(e.target instanceof HTMLInputElement)) { // the cheat code, typed blind
+      cheatTyped = (cheatTyped + e.code.slice(-1)).slice(-7);
+      if (!cheats.unlocked && cheatTyped.length === 7) tryCheatCode(cheatTyped);
+    }
     if (e.code === 'Escape') {
       e.preventDefault();
       if (shopOpen) setShopOpen(false);
@@ -6145,10 +6196,82 @@
   }
 
   // The game pauses while the panel is open, and held keys are released.
+  // The cheats panel: shown once the code has been entered (or while cheats are in use).
+  function renderCheats() {
+    $('cheats').hidden = !cheats.unlocked;
+    if (!cheats.unlocked) return;
+    $('cheat-money').checked = cheats.money;
+    $('cheat-god').checked = cheats.god;
+    $('cheat-reset').disabled = !cheats.before && !cheats.money && !cheats.god;
+    $('cheat-note').textContent = cheats.before || cheats.money || cheats.god
+      ? 'Cheats in use. Your progress from before is kept: Reset brings it back.' : 'No cheats in use.';
+  }
+  let cheatTyped = '', cheatTaps = 0, cheatTapAt = 0;
+  function tryCheatCode(code) {
+    if (fnv(code) !== CHEAT_HASH) return false;
+    cheats.unlocked = true;
+    $('cheat-entry').hidden = true;
+    renderCheats();
+    sfx('perk');
+    return true;
+  }
+  function cheatsChanged() {
+    saveCheats();
+    renderCheats();
+    updateHud();
+    if (homeOpen) renderHome();
+    if (shopOpen) renderShop();
+    refreshPlaza();
+  }
+  $('cheat-money').addEventListener('change', (e) => { if (e.target.checked) keepBefore(); cheats.money = e.target.checked; cheatsChanged(); });
+  $('cheat-god').addEventListener('change', (e) => {
+    if (e.target.checked) { keepBefore(); hp = Math.max(hp, mods.maxHp); poison = 0; }
+    cheats.god = e.target.checked;
+    cheatsChanged();
+  });
+  $('cheat-complete').addEventListener('click', () => { // every level cleared (enough to have paid out), all the gear for them owned
+    keepBefore();
+    progress.cleared = LEVELS.map((lv, i) => Math.max(progress.cleared[i], PAYOUTS));
+    progress.armour = Math.max(progress.armour, lastTier());
+    progress.guns = progress.guns.map((g) => Math.max(g, lastTier()));
+    for (let i = 0; i < 6; i++) armGun(i);
+    saveProgress();
+    cheatsChanged();
+    showNotice('Every level is yours');
+  });
+  $('cheat-reset').addEventListener('click', () => { // back to exactly where you were before the first cheat
+    if (cheats.before) {
+      Object.assign(progress, JSON.parse(JSON.stringify(cheats.before)));
+      for (let i = 0; i < 6; i++) armGun(i);
+      saveProgress();
+    }
+    cheats.before = null;
+    cheats.money = false;
+    cheats.god = false;
+    cheatsChanged();
+    showNotice('Cheats off: back where you were');
+  });
+  // Tapping the faint name at the bottom of Settings five times (within a few seconds) shows a box for the code.
+  $('build-tag').addEventListener('click', () => {
+    const now = performance.now();
+    cheatTaps = now - cheatTapAt < 1500 ? cheatTaps + 1 : 1;
+    cheatTapAt = now;
+    if (cheatTaps >= 5 && !cheats.unlocked) { $('cheat-entry').hidden = false; $('cheat-code').value = ''; $('cheat-code').focus(); }
+  });
+  const submitCode = () => {
+    const ok = tryCheatCode($('cheat-code').value.trim());
+    $('cheat-entry').classList.toggle('wrong', !ok);
+    if (!ok) $('cheat-code').select();
+  };
+  $('cheat-try').addEventListener('click', submitCode);
+  $('cheat-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submitCode(); } });
+
   function setSettingsOpen(open) {
     settingsOpen = open;
     capture = null;
     panel.hidden = !open;
+    cheatTyped = '';
+    if (open) renderCheats(); else if (!cheats.money && !cheats.god && !cheats.before) cheats.unlocked = false; // hidden again
     releaseKeys();
     scopeMouse = false;
     if (open) {
@@ -6356,6 +6479,7 @@
       pk: net.myPick, pr: taken.map((k) => k.id).join(','), sh: net.myShots,
       ar: +armourCut().toFixed(2), // your armour: the host takes it off what creatures do to you
       at: progress.armour, wt: gun().tier * 6 + gun().slot, // which armour you wear and which weapon you hold, for your body
+      ...(cheats.god ? { gd: 1 } : {}), // infinite health: the host leaves you be
       ...(jumpZ > 0 ? { z: +jumpZ.toFixed(2) } : {}) // height off the floor, only while jumping
     };
   }
@@ -6458,6 +6582,7 @@
     rec.z = num(st.z, 0, 0.6, 0);
     rec.gearCut = num(st.ar, 0, 0.9, 0);
     rec.armourTier = int(st.at, 0, GEAR.length - 1, 0);
+    rec.god = st.gd === 1;
     rec.wt = int(st.wt, 0, LOADOUTS.length * 6 - 1, 0);
     rec.picked = int(st.pk, 0, 99, 0);
     const perks = typeof st.pr === 'string' ? st.pr.slice(0, 300) : '';
@@ -7832,7 +7957,7 @@
       b.classList.toggle('done', done);
       b.title = open ? LEVELS[n - 1].blurb : lockedWhy(n);
     });
-    $('home-coins').textContent = progress.coins || progress.cleared.some((c) => c) ? progress.coins + ' coins' : '';
+    $('home-coins').textContent = cheats.money || progress.coins || progress.cleared.some((c) => c) ? coinText() + ' coins' : '';
     $('home-plaza').hidden = !!net.role;
     $('home-diff-text').textContent = DIFF_TEXT[shown] + (guest ? ' The host picks the difficulty.' : '');
     $('home-level-text').textContent = LEVELS[shownLevel - 1].blurb + (guest ? '. The host picks the level.' : '.');
@@ -7879,7 +8004,7 @@
   function renderShop() {
     const armour = shopTab === 'armour', goal = goalTier(), next = LEVELS[goal];
     $('shop-title').textContent = armour ? 'Armourer' : 'Gunsmith';
-    $('shop-coins').textContent = progress.coins + ' coins';
+    $('shop-coins').textContent = coinText() + ' coins';
     document.querySelectorAll('[data-shop]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.shop === shopTab)));
     const list = $('shop-list');
     list.textContent = '';
@@ -7894,7 +8019,7 @@
         btn.type = 'button';
         btn.className = 'buy';
         btn.textContent = (label || 'Buy') + ' · ' + price;
-        btn.disabled = progress.coins < price;
+        btn.disabled = !canPay(price);
         if (btn.disabled) btn.title = 'You need ' + (price - progress.coins) + ' more coins';
         btn.addEventListener('click', onBuy);
         act.appendChild(btn);
@@ -7937,8 +8062,8 @@
     const t = (kind === 'armour' ? progress.armour : progress.guns[slot]) + 1;
     if (!tierOnSale(t)) return;
     const price = tierPrice(t, kind === 'armour' ? ARMOUR_PRICE : GUN_PRICE[slot]);
-    if (progress.coins < price) return;
-    progress.coins -= price;
+    if (!canPay(price)) return;
+    if (!cheats.money) progress.coins -= price;
     if (kind === 'armour') progress.armour = t; else { progress.guns[slot] = t; armGun(slot); }
     saveProgress();
     sfx('buy');
@@ -7993,7 +8118,7 @@
     plazaZone = '';
     refreshPlaza();
     setHomeOpen(false);
-    showNotice('The Plaza · ' + progress.coins + ' coins');
+    showNotice('The Plaza · ' + coinText() + ' coins');
   }
   function updatePlaza() {
     let zone = '';
