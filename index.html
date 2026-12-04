@@ -6187,7 +6187,7 @@
   // ---- the extras panel: stored encrypted in XB (written by a tool kept off the public repo). The key comes from a
   // code through PBKDF2-SHA-256 with XB.i rounds, so each try is slow, and only the right code decrypts it (AES-GCM
   // would fail on anything else). Typed in Settings and sent with Enter, or in the box under a long press. ----
-  const XB = /*xb*/null/*xb*/;
+  const XB = /*xb*/{"s":"sRnX7tSUyQIvmCO1nscZ4g==","i":600000,"v":"G8l+G7IWtPQy8dnX","c":"fE1creOFWKZ6pot6ADWHd/WutrVtDmsxUjFEVoYiQTUyvdkCpQ+HchJ5cB0NyZXKXR59kAv/F3SaS+pjGq1thzrDH0mukEaE5cYiTziK9FXdNpzvBTKLTIQ/DABuDUFhPrMerF9bV7v+tgdsXzv+iiPZkkbfZ6BBxeL9kPkkOoLnA7IIIQVXBhj9AIGYDfWFYjiRHG5mDak9SxSSHCkr1do0nqboNbS6gAnKM1jQnV/Htii95zFyj8ZHmg+eJ1K3tBNReDYQ9C47toWgu268WcrIxHJ9x1GVpqFaHPnxQjESMTBh/kORkgMR/xKT1vEWaD2PUn9rqm3dn3s6HCPHsBDkE+CcRpc3+PrjRuTtIj1hJVHbYEvGZouoMkBH12PT+X6+6I/7cXpVeVS+sd6UpOoJ/gk47pSuY3nsevTki7b1nE7I3Z4130UE2fhubfn4J2OFJb4OkxVL1nKlFYnF3fUllyK/uCjgGnFqVvH9X7It2EskFlOjhDiFx+Dak74amGavJ4/6h86fX8o1Am7fQYaIYRmfEjtDw5bR7Qumf/xGU8PFh6CMMKfNFX+pk4NX/aeARZU+ZWZHRzzQNk2+ViM/KzBV3Ao5BNCFQVOUA3Xq5Vyh8qjUzpUTRz+5uhfBdy9rmMvtyiWKdlgYRVSbP20OKpSKqTH/swVdqB1yuOT26LSFoOG8yjzbjS18EH+LqvJP57Ujsg532AsoQnUtMyhHL75Bbqh9DL9rpRiawAOQEhFYK2ciAjHDOkTTi+R8TAqLTsx+/WOxH3FphlME3mli6C3oENlaYnwzqiGIPT+1ScHfjfPHuhr7Rbz+2g1WdSYOLp/Zz03Carllop/1w/VGRzRZXDVh1J8AJ5rprcE+anjBxVIZmg6RGef08LM+EOpcLGf1DFCwntHgfLsP40b2H4AJAKhs+fYSc09R7CV0cRNkE0k4f2wowPDWdUsPq9JnoCAba5YzvdwcQ1ZY6mS85Ekpw/K6LaPeqcVr5WKD7DglBl9MdIC7VTUk"}/*xb*/;
   let xText = null, xBuf = '', xBusy = false, xHold = 0;
   const unb64 = (str) => Uint8Array.from(atob(str), (ch) => ch.charCodeAt(0));
   async function tryX(code) {
